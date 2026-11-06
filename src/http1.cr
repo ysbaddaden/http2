@@ -3,11 +3,13 @@ require "./core_ext/http_content"
 
 module HTTP1
   class Connection
-    private HTAB  = 0x09_u8
-    private LF    = 0x0a_u8
-    private CR    = 0x0d_u8
-    private SP    = 0x20_u8
-    private COLON = 0x3a_u8
+    private HTAB      = 0x09_u8
+    private LF        = 0x0a_u8
+    private CR        = 0x0d_u8
+    private SP        = 0x20_u8
+    private DQUOTE    = 0x22_u8
+    private COLON     = 0x3a_u8
+    private SEMICOLON = 0x3b_u8
 
     getter io : IO
     property version : String
@@ -31,9 +33,14 @@ module HTTP1
     # Limit the overall headers bytesize. Defaults to 16KB.
     property max_headers_size : Int32 = 16384
 
+    # Allow lone LF for start lines and fields.
+    #
+    # Strongly discouraged. Only enable if you hit compatibility issues.
+    property? allow_lone_lf : Bool = false
+
     # Peek into the IO buffer to see if a whole line is available (that should
     # usually be the case). Fall backs to allocate a String to read a full line.
-    private def read_line(max_line_size, too_long, &)
+    private def read_line(max_line_size, too_long, invalid = nil, allow_lone_lf = @allow_lone_lf, &)
       if peek = io.peek
         return if peek.empty? # EOF
 
@@ -43,10 +50,17 @@ module HTTP1
           return too_long if index > max_line_size
 
           size = index
-          size -= 1 if index > 0 && peek[index - 1] == CR
+          if index > 0 && peek[index - 1] == CR
+            size -= 1
+          elsif !allow_lone_lf
+            return invalid
+          end
+
+          line = peek[0, size]
+          return invalid if line.includes?(CR)
 
           begin
-            value = yield(peek[0, size])
+            value = yield(line)
           ensure
             # seek IO to the byte just after LF
             io.skip(index + 1)
@@ -56,18 +70,30 @@ module HTTP1
         end
       end
 
-      # Can't peek or didn't find LF: read line from IO; we put the limit at +1
-      # byte so we can detect the limit, while never reading past the LF char.
-      return unless line = io.gets(max_line_size + 1, chomp: true)
-      return too_long if line.bytesize > max_line_size
+      # Can't peek or didn't find LF: read line from IO; Keep the terminator to
+      # validate it in both paths. Read at most one byte past the maximum LF
+      # index to detect an oversized line.
+      return unless line = io.gets(max_line_size + 2, chomp: false)
+      return too_long if line.bytesize > max_line_size + 1
+      return invalid unless line.ends_with?("\n")
 
-      yield line.to_slice
+      size = line.bytesize - 1
+      if size > 0 && line.to_slice[size - 1] == CR
+        size -= 1
+      elsif !allow_lone_lf
+        return invalid
+      end
+
+      slice = line.to_slice[0, size]
+      return invalid if slice.includes?(CR)
+
+      yield slice
     end
 
-    private def loop_read_line(max_line_size, too_long, &)
+    private def loop_read_line(max_line_size, too_long, invalid = nil, &)
       loop do
         found_line = false
-        ret = read_line(max_line_size, too_long) do |slice|
+        ret = read_line(max_line_size, too_long, invalid) do |slice|
           found_line = true
           yield slice
         end
@@ -80,7 +106,7 @@ module HTTP1
     # success, an `HTTP::Status` on error (so a server can reply with an
     # appropriate status code before closing the connection) and `nil` on EOF.
     def read_request_line : {String, String} | HTTP::Status | Nil
-      read_line(max_request_line_size, HTTP::Status::URI_TOO_LONG) do |slice|
+      read_line(max_request_line_size, HTTP::Status::URI_TOO_LONG, HTTP::Status::BAD_REQUEST) do |slice|
         if slice == "PRI * HTTP/2.0".to_slice
           @version = "HTTP/2.0"
           return {"PRI", "*"}
@@ -145,8 +171,8 @@ module HTTP1
     end
 
     # Parses a status line from *io*. Returns the HTTP version, status code and
-    # reason phrase on success. Returns `nil` on errors and EOF (a client shall
-    # close the connection).
+    # reason phrase on success. Returns `nil` on errors and EOF, and the client
+    # must close the connection.
     def read_status_line : {String, Int32, String} | Nil
       read_line(max_status_line_size, nil) do |slice|
         # status-line = HTTP-version SP+ status SP+ reason-phrase SP* [CR] LF
@@ -212,7 +238,7 @@ module HTTP1
     def read_fields(& : String, String -> Bool) : HTTP::Status?
       total = 0
 
-      loop_read_line(max_headers_size, HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE) do |slice|
+      loop_read_line(max_headers_size, HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE, HTTP::Status::BAD_REQUEST) do |slice|
         return if slice.empty?
 
         if (total += slice.size) > max_headers_size
@@ -400,41 +426,164 @@ module HTTP1
       content
     end
 
-    # Reads chunk-size and skips chunk-ext. Returns nil on error.
+    # Reads chunk-size and skips chunk-ext.
+    # Returns nil on error.
     def read_chunk_line : Int32?
-      size = 0
-      digit = false
-
-      # chunk-size [ chunk-ext ] [CR] LF
-      read_line(@max_headers_size, nil) do |slice|
-        # chunk-size
-        slice.each do |byte|
-          case byte
-          when ('0'.ord)..('9'.ord)
-            digit = true
-            size = size * 16 + (byte - '0'.ord)
-          when ('a'.ord)..('f'.ord)
-            digit = true
-            size = size * 16 + 10 + (byte - 'a'.ord)
-          when ('A'.ord)..('F'.ord)
-            digit = true
-            size = size * 16 + 10 + (byte - 'A'.ord)
-          when SP, HTAB, ';'
-            break
-          else
-            return
-          end
-        end
-
-        # skip chunk-ext
+      read_chunk_size do |slice|
+        each_chunk_ext(slice) { }
       end
-
-      size if digit
     end
 
-    # TODO: alt method that parses and yields every chunk-ext [ '=' value ]
-    # def read_chunk_line(& : String, String? ->) : Int32?
-    # end
+    # Reads chunk-size and yields every chunk-ext pair.
+    # Returns nil on error.
+    def read_chunk_line(& : String, String? ->) : Int32?
+      read_chunk_size do |slice|
+        each_chunk_ext(slice) do |name, val|
+          yield String.new(name), val ? String.new(val) : nil
+        end
+      end
+    end
+
+    private def read_chunk_size(&) : Int32?
+      read_line(@max_headers_size, nil, allow_lone_lf: false) do |slice|
+        chunk_size, digits = read_chunk_size_impl(slice)
+        return unless digits > 0
+
+        slice += digits
+
+        case slice.first?
+        when nil
+          # end-of-line
+          chunk_size
+        when SP, HTAB, SEMICOLON
+          chunk_size if yield slice
+        else
+          # invalid character, includes hexdigits in case of overflow
+        end
+      end
+    end
+
+    private def read_chunk_size_impl(slice) : {Int32, Int32}
+      chunk_size = 0_u32
+      digits = 0
+
+      slice.each do |byte|
+        if chunk_size > 0x07ffffff
+          # abort: the next digit would overflow, let read_chunk_size validate the rest
+          break
+        end
+
+        case byte
+        when ('0'.ord)..('9'.ord)
+          digits += 1
+          chunk_size = chunk_size << 4 | (byte &- '0'.ord)
+        when ('a'.ord)..('f'.ord)
+          digits += 1
+          chunk_size = chunk_size << 4 | (10 &+ byte &- 'a'.ord)
+        when ('A'.ord)..('F'.ord)
+          digits += 1
+          chunk_size = chunk_size << 4 | (10 &+ byte &- 'A'.ord)
+        else
+          break
+        end
+      end
+
+      {chunk_size.to_i32!, digits}
+    end
+
+    private def each_chunk_ext(slice) : Bool
+      # chunk-ext = *( BWS ";" BWS chunk-ext-name [ BWS "=" BWS chunk-ext-val ] )
+      slice, bws = skip_whitespace(slice)
+
+      while byte = slice.first?
+        return false unless byte == SEMICOLON
+
+        slice += 1
+        slice, bws = skip_whitespace(slice)
+
+        # chunk-ext-name = token
+        name = read_token(slice)
+        return false if name.empty?
+
+        slice += name.size
+        slice, bws = skip_whitespace(slice)
+
+        unless byte = slice.first?
+          yield name, nil
+          break
+        end
+
+        unless byte == '='.ord
+          yield name, nil
+          next
+        end
+
+        slice += 1
+        slice, bws = skip_whitespace(slice)
+        return false unless byte = slice.first?
+
+        # chunk-ext-val = token / quoted-string
+        if byte == DQUOTE
+          value = read_quoted_string(slice)
+          return false unless value
+          slice += value.size + 2
+        else
+          value = read_token(slice)
+          return false if value.empty?
+          slice += value.size
+        end
+
+        yield name, value
+
+        slice, bws = skip_whitespace(slice)
+      end
+
+      !bws
+    end
+
+    private def read_token(slice)
+      slice.each_with_index do |byte, index|
+        if HTTP::VALID_TOKEN_CHAR_MAP.to_unsafe[byte] == 0
+          return index > 0 ? slice[0, index] : Bytes.empty
+        end
+      end
+      slice
+    end
+
+    private def read_quoted_string(slice)
+      backslash = false
+      slice += 1
+
+      slice.each_with_index do |byte, index|
+        case byte
+        when DQUOTE
+          return slice[0...index] unless backslash
+          backslash = false
+        when '\\'.ord
+          backslash = !backslash
+        when HTAB, SP..('~'.ord), 0x80..
+          backslash = false
+        when '!'.ord, ('#'.ord)..('['.ord), (']'.ord)..('~'.ord)
+          return if backslash
+        else
+          return
+        end
+      end
+    end
+
+    private def skip_whitespace(slice)
+      space = false
+      while byte = slice.first?
+        case byte
+        when SP, HTAB
+          space = true
+          slice += 1
+        else
+          break
+        end
+      end
+      {slice, space}
+    end
 
     def write_request_line(method : String, path : String) : Nil
       @io << method << ' ' << path << ' ' << @version << "\r\n"
@@ -501,6 +650,12 @@ module HTTP1
 
     def flush : Nil
       @io.flush
+    end
+
+    def read_crlf? : Bool
+      buf = uninitialized UInt8[2]
+      size = @io.read_fully(buf.to_slice)
+      size == 2 && buf.to_unsafe[0] == CR && buf.to_unsafe[1] == LF
     end
   end
 end
