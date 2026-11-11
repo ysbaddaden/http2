@@ -376,7 +376,7 @@ module HTTP1
       return unless values
 
       value = values.first
-      if values.size == 1 || values.all? { |v| v == value }
+      if (values.size == 1 || values.all? { |v| v == value }) && !value[0]?.in?('+', '-')
         if length = value.to_u64?(whitespace: false)
           return length
         end

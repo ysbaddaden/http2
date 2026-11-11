@@ -479,6 +479,14 @@ class HTTP1::ConnectionTest < Minitest::Test
     assert_instance_of HTTP::FixedLengthContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
     assert_equal "12345", content.try(&.gets_to_end)
     refute c.faulty?
+
+    ["", "+1", "-1", "+0", "-0", " 1", "1 ", "1\t", "1_0", "0x1", "d", "D", "1d", "1D", "1.0", "1,1", "١"].each do |value|
+      status = nil
+      c = connection("12345")
+      assert_nil c.content(HTTP::Headers{"content-length" => value}) { |s| status = s; break }
+      assert_equal HTTP::Status::BAD_REQUEST, status
+      refute c.faulty?
+    end
   end
 
   def test_chunked_content
@@ -507,17 +515,15 @@ class HTTP1::ConnectionTest < Minitest::Test
     assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
     assert_equal "......", content.try(&.gets_to_end)
     refute c.faulty?
+  end
 
-    # Conflicting framing is rejected and requires closing the connection.
+  # Conflicting framing is rejected and requires closing the connection.
+  def test_conflicting_content_headers
     headers = HTTP::Headers{"content-length" => "0", "transfer-encoding" => "chunked"}
     c = connection("0\r\n\r\n")
-    errors = [] of HTTP::Status
-    content = c.content(headers) do |status|
-      errors << status
-      nil
-    end
-    assert_nil content
-    assert_equal [HTTP::Status::BAD_REQUEST], errors
+    status = nil
+    assert_nil c.content(headers) { |s| status = s; break }
+    assert_equal HTTP::Status::BAD_REQUEST, status
     assert c.faulty?
   end
 
