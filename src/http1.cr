@@ -44,8 +44,8 @@ module HTTP1
       if peek = io.peek
         return if peek.empty? # EOF
 
-        # Search LF. If not found the request line isn't fully read in the
-        # IO buffer and we must fallback to allocate a String.
+        # Search LF. If not found the line isn't fully read in the IO buffer and
+        # we must fallback to allocate a String.
         if index = peek.index(LF)
           return too_long if index > max_line_size
 
@@ -112,50 +112,30 @@ module HTTP1
           return {"PRI", "*"}
         end
 
-        # request-line = method SP+ request-target SP+ HTTP-version SP* [CR] LF
+        # request-line = method SP request-target SP HTTP-version
         space_index = slice.index(SP)
         return HTTP::Status::BAD_REQUEST unless space_index
 
-        # Use static string for common methods instead of allocating a String
+        # use static string for common methods instead of allocating a String
         method = method_name(slice[0, space_index])
-        slice += space_index
-
-        # Per RFC 9112, Section 3. there MUST be a single SP but implementations
-        # MAY skip any whitespace character (SP, HTAB, VT, FF and a lone CR).
-        # Here we merely skip multiple SP.
-        while slice.first? == SP
-          slice += 1
-        end
+        slice += space_index + 1
 
         # request-target
         space_index = slice.index(SP)
         return HTTP::Status::BAD_REQUEST unless space_index
 
         path = String.new(slice[0, space_index])
-        slice += space_index
-
-        # SP
-        while slice.first? == SP
-          slice += 1
-        end
+        slice += space_index + 1
 
         # HTTP-version
-        space_index = slice.index(SP) || slice.size
-        case slice[0, space_index]
+        case slice
         when "HTTP/1.0".to_slice
           @version = "HTTP/1.0"
         when "HTTP/1.1".to_slice
           @version = "HTTP/1.1"
         else
-          return HTTP::Status::HTTP_VERSION_NOT_SUPPORTED if http_version_like?(slice[0, space_index])
+          return HTTP::Status::HTTP_VERSION_NOT_SUPPORTED if http_version_like?(slice)
           return HTTP::Status::BAD_REQUEST
-        end
-        slice += space_index
-
-        # SP* EOL
-        while byte = slice.first?
-          return HTTP::Status::BAD_REQUEST unless byte == SP
-          slice += 1
         end
 
         {method, path}
@@ -175,13 +155,13 @@ module HTTP1
     # must close the connection.
     def read_status_line : {String, Int32, String} | Nil
       read_line(max_status_line_size, nil) do |slice|
-        # status-line = HTTP-version SP+ status SP+ reason-phrase SP* [CR] LF
+        # status-line = HTTP-version SP status-code SP reason-phrase OWS*
         space_index = slice.index(SP)
         return unless space_index
 
         # HTTP-version
         version =
-          case subslice = slice[0, space_index]
+          case slice[0, space_index]
           when "HTTP/1.0".to_slice
             "HTTP/1.0"
           when "HTTP/1.1".to_slice
@@ -189,19 +169,12 @@ module HTTP1
           else
             return
           end
-        slice += space_index
+        slice += space_index + 1
 
-        # Per RFC 9112, Section 4. there MUST be a single SP but implementations
-        # MAY skip any whitespace character (SP, HTAB, VT, FF and a lone CR).
-        # Here we merely skip multiple SP (anything else will error below).
-        while slice.first? == SP
-          slice += 1
-        end
+        # status-code (3 digits)
+        return if slice.size < 3
 
-        # status (3 digits)
-        space_index = slice.index(SP) || slice.size
-        subslice = slice[0, space_index]
-        status = subslice.reduce(0) do |acc, byte|
+        status = slice[0, 3].reduce(0) do |acc, byte|
           case byte
           when ('0'.ord)..('9'.ord)
             acc * 10 + (byte - '0'.ord)
@@ -212,14 +185,13 @@ module HTTP1
         return unless 100 <= status <= 999
         slice += 3
 
-        # SP+
-        while slice.first? == SP
-          slice += 1
-        end
+        # SP
+        return unless slice.first? == SP
+        slice += 1
 
         # reason-phrase (optional, legacy, should be ignored)
         description = ""
-        while slice.last? == SP
+        while slice.last?.in?(SP, HTAB)
           slice = Slice.new(slice.to_unsafe, slice.size - 1)
         end
         description = String.new(slice) unless slice.empty?

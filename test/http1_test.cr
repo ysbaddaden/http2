@@ -19,11 +19,6 @@ class HTTP1::ConnectionTest < Minitest::Test
         assert_equal({method, "/path/to/somewhere?with=value%20and%20data"}, c.read_request_line)
         assert_equal version, c.version
 
-        # SP can be multiple SP
-        c = connection("#{method}  /   #{version}  \r\n")
-        assert_equal({method, "/"}, c.read_request_line)
-        assert_equal version, c.version
-
         # INVALID: no CR before LF
         c = connection("#{method} / #{version}\n")
         assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
@@ -159,13 +154,9 @@ class HTTP1::ConnectionTest < Minitest::Test
     c = connection("HTTP/1.0 200 \r\n")
     assert_equal({"HTTP/1.0", 200, ""}, c.read_status_line)
 
-    # allow SP+, trailing SP after reason phrase
-    c = connection("HTTP/1.0   200   OK   \r\n")
+    # skip trailing OWS after reason-phrase
+    c = connection("HTTP/1.0 200 OK \t \r\n")
     assert_equal({"HTTP/1.0", 200, "OK"}, c.read_status_line)
-
-    # allow no SP before missing reason-phrase
-    c = connection("HTTP/1.0   200\r\n")
-    assert_equal({"HTTP/1.0", 200, ""}, c.read_status_line)
 
     # limited status max line size
     reason = "a" * (4096 - 14)
@@ -175,15 +166,8 @@ class HTTP1::ConnectionTest < Minitest::Test
     c = connection("HTTP/1.1 200 #{reason}a\r\n")
     assert_nil c.read_status_line
 
-    spaces = " " * (4096 - 13)
-    c = connection("HTTP/1.1#{spaces}200 \r\n")
-    assert_equal({"HTTP/1.1", 200, ""}, c.read_status_line)
-
-    c = connection("HTTP/1.1#{spaces} 200 \r\n")
-    assert_nil c.read_status_line
-
-    c = connection("HTTP/1.1  200  OK \r\n")
-    c.max_status_line_size = 18
+    c = connection("HTTP/1.1 200 OK\r\n")
+    c.max_status_line_size = 15
     assert_nil c.read_status_line
 
     # EOF
@@ -204,11 +188,11 @@ class HTTP1::ConnectionTest < Minitest::Test
     c = connection("HTTP/1.0\r\n")
     assert_nil c.read_status_line
 
-    # INVALID: missing SP before status
+    # INVALID: missing SP before status-code
     c = connection("HTTP/1.0200 OK\r\n")
     assert_nil c.read_status_line
 
-    # INVALID: invalid status
+    # INVALID: invalid status-code
     0.upto(99) do |i|
       c = connection("HTTP/1.0 #{i} \r\n")
       assert_nil c.read_status_line
@@ -218,6 +202,10 @@ class HTTP1::ConnectionTest < Minitest::Test
 
     # INVALID: missing SP before reason-phrase
     c = connection("HTTP/1.0 200OK\r\n")
+    assert_nil c.read_status_line
+
+    # INVALID: missing SP after status-code
+    c = connection("HTTP/1.0 200\r\n")
     assert_nil c.read_status_line
   end
 
