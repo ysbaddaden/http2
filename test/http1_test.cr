@@ -479,18 +479,17 @@ class HTTP1::ConnectionTest < Minitest::Test
 
   def test_chunked_content
     headers = HTTP::Headers{"transfer-encoding" => "chunked"}
+
     c = connection("0\r\n\r\n")
     assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
     assert_equal "", content.try(&.gets_to_end)
     refute c.faulty?
 
-    headers = HTTP::Headers{"transfer-encoding" => "chunked"}
     c = connection("5\r\n12345\r\n0\r\n\r\n")
     assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
     assert_equal "12345", content.try(&.gets_to_end)
     refute c.faulty?
 
-    headers = HTTP::Headers{"transfer-encoding" => "chunked"}
     c = connection("1\r\n.\r\n2\r\n..\r\n3\r\n...\r\n0\r\n\r\n")
     assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
     assert_equal ".", content.try(&.gets(1))
@@ -498,7 +497,6 @@ class HTTP1::ConnectionTest < Minitest::Test
     assert_equal "...", content.try(&.gets(3))
     refute c.faulty?
 
-    headers = HTTP::Headers{"transfer-encoding" => "chunked"}
     c = connection("1\r\n.\r\n2\r\n..\r\n3\r\n...\r\n0\r\n\r\n")
     assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
     assert_equal "......", content.try(&.gets_to_end)
