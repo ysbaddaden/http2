@@ -120,14 +120,13 @@ class HTTP::Server
       end
 
       response = HTTP::Server::Response.new(connection, method)
-      response.headers["connection"] = "keep-alive" if request.keep_alive?
+      close = connection.faulty? || !request.keep_alive?
+      response.headers["connection"] = close ? "close" : "keep-alive"
 
       context = HTTP::Server::Context.new(request, response)
       handle_request(context)
 
-      return if connection.faulty?
-      return if response.headers["connection"]? == "Upgrade"
-      return unless request.keep_alive?
+      return if close || connection.faulty? || response.status_code == 101 || !response.keep_alive?
 
       case content
       when HTTP::FixedLengthContent

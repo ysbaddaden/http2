@@ -18,6 +18,18 @@ class HTTP::Server
         raise NotImplementedError.new("#{self.class.name}#send_headers")
       end
     end
+
+    def keep_alive?
+      if values = @headers.get?("connection")
+        values.each do |value|
+          value.split(',') do |token|
+            token = token.strip
+            return false if token.compare("close", case_insensitive: true) == 0 || token.compare("upgrade", case_insensitive: true) == 0
+          end
+        end
+      end
+      true
+    end
   end
 end
 
