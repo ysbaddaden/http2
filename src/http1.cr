@@ -102,9 +102,11 @@ module HTTP1
       end
     end
 
-    # Parses a request line from *io*. Returns the *method* and *path* on
-    # success, an `HTTP::Status` on error (so a server can reply with an
-    # appropriate status code before closing the connection) and `nil` on EOF.
+    # Parses a request line from *io*.
+    #
+    # Returns the *method* and *request-target* on success, an `HTTP::Status` on
+    # error, so a server can reply with an appropriate status code before
+    # closing the connection. Returns `nil` on EOF.
     def read_request_line : {String, String} | HTTP::Status | Nil
       read_line(max_request_line_size, HTTP::Status::URI_TOO_LONG, HTTP::Status::BAD_REQUEST) do |slice|
         if slice == "PRI * HTTP/2.0".to_slice
@@ -113,22 +115,19 @@ module HTTP1
         end
 
         # request-line = method SP request-target SP HTTP-version
-        token = read_token(slice)
-        return HTTP::Status::BAD_REQUEST if token.empty?
+        method = read_token(slice)
+        return HTTP::Status::BAD_REQUEST if method.empty?
+        slice += method.size
 
-        # use static string for common methods instead of allocating a String
-        method = method_name(token)
-        slice += token.size
         return HTTP::Status::BAD_REQUEST unless slice.first? == SP
         slice += 1
 
         # request-target = origin-form | absolute-form | authority-form | asterisk-form
-        bytes = read_request_target(slice)
-        return HTTP::Status::BAD_REQUEST if bytes.empty?
-        slice += bytes.size
-        return HTTP::Status::BAD_REQUEST unless slice.first? == SP
+        target = read_request_target(slice)
+        return HTTP::Status::BAD_REQUEST if target.empty?
+        slice += target.size
 
-        target = String.new(bytes)
+        return HTTP::Status::BAD_REQUEST unless slice.first? == SP
         slice += 1
 
         # HTTP-version
@@ -142,7 +141,7 @@ module HTTP1
           return HTTP::Status::BAD_REQUEST
         end
 
-        {method, target}
+        {method_name(method), String.new(target)}
       end
     end
 
@@ -150,7 +149,7 @@ module HTTP1
       slice.each_with_index do |byte, index|
         case byte
         when 0x21, 0x24..0x3b, 0x3d, 0x3f..0x5b, 0x5d, 0x5f,0x61..0x7a, 0x7e
-          # valid character, but doesn't mean the request-target form is valid
+          # valid character, but doesn't mean the request-target form is valid!
         else
           return slice[0, index] if index > 0
           break
@@ -170,7 +169,7 @@ module HTTP1
     # Parses a status line from *io*. Returns the HTTP version, status code and
     # reason phrase on success. Returns `nil` on errors and EOF, and the client
     # must close the connection.
-    def read_status_line : {String, Int32, String} | Nil
+    def read_status_line(skip_reason = false) : {String, Int32, String} | Nil
       read_line(max_status_line_size, nil) do |slice|
         # status-line = HTTP-version SP status-code SP reason-phrase OWS*
         space_index = slice.index(SP)
@@ -206,12 +205,15 @@ module HTTP1
         return unless slice.first? == SP
         slice += 1
 
-        # reason-phrase (optional, legacy, should be ignored)
+        # reason-phrase (optional, legacy)
         description = ""
-        while slice.last?.in?(SP, HTAB)
-          slice = Slice.new(slice.to_unsafe, slice.size - 1)
+
+        unless skip_reason
+          while slice.last?.in?(SP, HTAB)
+            slice = Slice.new(slice.to_unsafe, slice.size - 1)
+          end
+          description = String.new(slice) unless slice.empty?
         end
-        description = String.new(slice) unless slice.empty?
 
         {version, status, description}
       end
@@ -235,15 +237,12 @@ module HTTP1
         end
 
         # field-line = field-name COLON OWS field-value OWS
+        name = read_token(slice)
+        return HTTP::Status::BAD_REQUEST if name.empty?
+        slice += name.size
 
-        # FIXME: scan and validate the field-name (token?)
-        colon_index = slice.index(COLON)
-        return HTTP::Status::BAD_REQUEST unless colon_index
-        return HTTP::Status::BAD_REQUEST if (ws_index = slice.index(SP)) && (ws_index < colon_index)
-        return HTTP::Status::BAD_REQUEST if (ws_index = slice.index(HTAB)) && (ws_index < colon_index)
-
-        name = field_name(slice[0, colon_index])
-        slice += colon_index + 1
+        return HTTP::Status::BAD_REQUEST unless slice.first? == COLON
+        slice += 1
 
         # OWS before field-value
         while slice.first?.in?(SP, HTAB)
@@ -255,9 +254,11 @@ module HTTP1
           slice = Slice.new(slice.to_unsafe, slice.size - 1)
         end
 
-        value = String.new(slice)
+        return HTTP::Status::BAD_REQUEST unless valid_field_value?(slice)
 
-        return HTTP::Status::BAD_REQUEST unless yield(name, value)
+        unless yield field_name(name), String.new(slice)
+          return HTTP::Status::BAD_REQUEST
+        end
       end
     end
 
@@ -352,6 +353,12 @@ module HTTP1
         '-'.ord
       else
         byte
+      end
+    end
+
+    private def valid_field_value?(slice)
+      slice.all? do |byte|
+        byte == 0x09 || (byte >= 0x20 && byte != 0x7f)
       end
     end
 

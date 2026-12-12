@@ -10,7 +10,7 @@ class HTTP1::ConnectionTest < Minitest::Test
   end
 
   def test_read_request_line
-    %w[DELETE HEAD GET OPTIONS PATCH POST PUT TRACE xyz x].each do |method|
+    %w[DELETE HEAD GET OPTIONS PATCH POST PUT TRACE xyz x X!SYMBOL].each do |method|
       %w[HTTP/1.0 HTTP/1.1].each do |version|
         c = connection("#{method} / #{version}\r\n")
         assert_equal({method, "/"}, c.read_request_line)
@@ -20,16 +20,12 @@ class HTTP1::ConnectionTest < Minitest::Test
         assert_equal({method, "/path/to/somewhere?with=value%20and%20data"}, c.read_request_line)
         assert_equal version, c.version
 
+        c = connection("#{method} * #{version}\r\n")
+        assert_equal({method, "*"}, c.read_request_line)
+        assert_equal version, c.version
+
         # INVALID: no CR before LF
         c = connection("#{method} / #{version}\n")
-        assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
-
-        # INVALID: no whitespace in request-path
-        c = connection("#{method} /path with spaces #{version}\r\n")
-        assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
-
-        # INVALID: invalid characters in request-path
-        c = connection("#{method} /path<value> #{version}\r\n")
         assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
       end
 
@@ -42,6 +38,11 @@ class HTTP1::ConnectionTest < Minitest::Test
       assert_equal({"#{method}", "http://host.domain:8080/path"}, c.read_request_line)
       assert_equal "HTTP/1.1", c.version
     end
+
+    method = "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    c = connection("#{method} / HTTP/1.1\r\n")
+    assert_equal({method, "/"}, c.read_request_line)
+    assert_equal "HTTP/1.1", c.version
 
     c = connection("CONNECT host.domain:1234 HTTP/1.1\r\n")
     assert_equal({"CONNECT", "host.domain:1234"}, c.read_request_line)
@@ -74,6 +75,18 @@ class HTTP1::ConnectionTest < Minitest::Test
     # EOF
     c = connection("")
     assert_nil c.read_request_line
+
+    # INVALID: invalid character in method
+    c = connection("GE<T / HTTP/1.1\r\n")
+    assert_equal(HTTP::Status::BAD_REQUEST, c.read_request_line)
+
+    # INVALID: no whitespace in request-path
+    c = connection("GET /path with spaces HTTP/1.1\r\n")
+    assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
+
+    # INVALID: invalid characters in request-path
+    c = connection("GET /path<value> HTTP/1.1\r\n")
+    assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
 
     # INVALID: missing request-target and HTTP-version
     c = connection("GET\r\n")
@@ -165,6 +178,9 @@ class HTTP1::ConnectionTest < Minitest::Test
     c = connection("HTTP/1.0 200 OK\r\n")
     assert_equal({"HTTP/1.0", 200, "OK"}, c.read_status_line)
 
+    c = connection("HTTP/1.0 200 OK\r\n")
+    assert_equal({"HTTP/1.0", 200, ""}, c.read_status_line(skip_reason: true))
+
     # status
     100.upto(999) do |i|
       c = connection("HTTP/1.0 #{i} \r\n")
@@ -243,6 +259,12 @@ class HTTP1::ConnectionTest < Minitest::Test
     c = connection("some-name: value\r\n\r\n")
     c.read_fields(headers = HTTP::Headers.new)
     assert_equal HTTP::Headers{"some-name" => "value"}, headers
+
+    name = "!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    value = "!\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\x80\x81\x82\x83\x84\x85\x86\x87\x88\x89\x8A\x8B\x8C\x8D\x8E\x8F\x90\x91\x92\x93\x94\x95\x96\x97\x98\x99\x9A\x9B\x9C\x9D\x9E\x9F\xA0\xA1\xA2\xA3\xA4\xA5\xA6\xA7\xA8\xA9\xAA\xAB\xAC\xAD\xAE\xAF\xB0\xB1\xB2\xB3\xB4\xB5\xB6\xB7\xB8\xB9\xBA\xBB\xBC\xBD\xBE\xBF\xC0\xC1\xC2\xC3\xC4\xC5\xC6\xC7\xC8\xC9\xCA\xCB\xCC\xCD\xCE\xCF\xD0\xD1\xD2\xD3\xD4\xD5\xD6\xD7\xD8\xD9\xDA\xDB\xDC\xDD\xDE\xDF\xE0\xE1\xE2\xE3\xE4\xE5\xE6\xE7\xE8\xE9\xEA\xEB\xEC\xED\xEE\xEF\xF0\xF1\xF2\xF3\xF4\xF5\xF6\xF7\xF8\xF9\xFA\xFB\xFC\xFD\xFE\xFF"
+    c = connection("#{name}: #{value}\r\n\r\n")
+    assert_nil c.read_fields(headers = HTTP::Headers.new)
+    assert_equal HTTP::Headers{name => value}, headers
 
     # OWS around value
     c = connection("name:  \tvalue   \t\r\n\r\n")
@@ -361,6 +383,8 @@ class HTTP1::ConnectionTest < Minitest::Test
     # INVALID
     [
       " ",
+      "bad<name: value",
+      "name: bad\x7fvalue",
       "badname",
       "badname : value",
       " badname: value",
