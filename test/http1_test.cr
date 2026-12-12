@@ -105,7 +105,7 @@ class HTTP1::ConnectionTest < Minitest::Test
           c.allow_lone_lf = allow_lone_lf
           assert_equal(valid ? {"HTTP/1.1", 200, "OK"} : nil, c.read_status_line)
 
-          c = HTTP1::Connection.new(input.new("name: value#{ending}"))
+          c = HTTP1::Connection.new(input.new("name: value#{ending}#{ending}"))
           c.allow_lone_lf = allow_lone_lf
           assert_equal(valid ? nil : HTTP::Status::BAD_REQUEST, c.read_fields(HTTP::Headers.new))
 
@@ -210,6 +210,10 @@ class HTTP1::ConnectionTest < Minitest::Test
   end
 
   def test_read_fields
+    c = connection("\r\n")
+    assert_nil c.read_fields(headers = HTTP::Headers.new)
+    assert_empty headers
+
     c = connection("name:value\r\n\r\n")
     c.read_fields(headers = HTTP::Headers.new)
     assert_equal HTTP::Headers{"name" => "value"}, headers
@@ -350,6 +354,15 @@ class HTTP1::ConnectionTest < Minitest::Test
         "expected '#{field.inspect}' to not parse"
       assert_empty headers
     end
+
+    # invalid: EOF before final empty line
+    c = connection("")
+    assert_equal HTTP::Status::BAD_REQUEST, c.read_fields(HTTP::Headers.new)
+    assert_empty headers
+
+    c = connection("one: two\r\n")
+    assert_equal HTTP::Status::BAD_REQUEST, c.read_fields(HTTP::Headers.new)
+    assert_empty headers
   end
 
   def test_read_chunk_line
@@ -522,6 +535,18 @@ class HTTP1::ConnectionTest < Minitest::Test
 
     assert_equal "12345", content.try(&.gets_to_end)
     assert_equal HTTP::Headers{"some-name" => "value"}, content.trailers?
+  end
+
+  def test_chunked_content_with_missing_chunk_terminator
+    headers = HTTP::Headers{"transfer-encoding" => "chunked"}
+    [
+      "0\r\n",
+      "0\r\nname: value\r\n"
+    ].each do |input|
+      c = connection(input)
+      content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
+      assert_raises(IO::Error) { content.try(&.gets_to_end) }
+    end
   end
 
   def test_http_upgrade

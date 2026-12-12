@@ -98,7 +98,7 @@ module HTTP1
           yield slice
         end
         return ret if ret
-        break unless found_line
+        return invalid unless found_line
       end
     end
 
