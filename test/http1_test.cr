@@ -9,7 +9,7 @@ class HTTP1::ConnectionTest < Minitest::Test
   end
 
   def test_read_request_line
-    %w[CONNECT DELETE HEAD GET OPTIONS PATCH POST PUT TRACE xyz x].each do |method|
+    %w[DELETE HEAD GET OPTIONS PATCH POST PUT TRACE xyz x].each do |method|
       %w[HTTP/1.0 HTTP/1.1].each do |version|
         c = connection("#{method} / #{version}\r\n")
         assert_equal({method, "/"}, c.read_request_line)
@@ -22,6 +22,14 @@ class HTTP1::ConnectionTest < Minitest::Test
         # INVALID: no CR before LF
         c = connection("#{method} / #{version}\n")
         assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
+
+        # INVALID: no whitespace in request-path
+        c = connection("#{method} /path with spaces #{version}\r\n")
+        assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
+
+        # INVALID: invalid characters in request-path
+        c = connection("#{method} /path<value> #{version}\r\n")
+        assert_equal HTTP::Status::BAD_REQUEST, c.read_request_line
       end
 
       # request-target can be an URI (for example proxy intermediary)
@@ -29,10 +37,14 @@ class HTTP1::ConnectionTest < Minitest::Test
       assert_equal({"#{method}", "http://host/path"}, c.read_request_line)
       assert_equal "HTTP/1.1", c.version
 
-      c = connection("#{method} http://host.domain:port/path HTTP/1.1\r\n")
-      assert_equal({"#{method}", "http://host.domain:port/path"}, c.read_request_line)
+      c = connection("#{method} http://host.domain:8080/path HTTP/1.1\r\n")
+      assert_equal({"#{method}", "http://host.domain:8080/path"}, c.read_request_line)
       assert_equal "HTTP/1.1", c.version
     end
+
+    c = connection("CONNECT host.domain:1234 HTTP/1.1\r\n")
+    assert_equal({"CONNECT", "host.domain:1234"}, c.read_request_line)
+    assert_equal "HTTP/1.1", c.version
 
     # HTTP/2.0
     c = connection("PRI * HTTP/2.0\r\n")
@@ -40,20 +52,20 @@ class HTTP1::ConnectionTest < Minitest::Test
     assert_equal "HTTP/2.0", c.version
 
     # limited request max line size
-    path = "a" * (8192 - 14)
+    path = "/" + "a" * (8192 - 15)
     c = connection("GET #{path} HTTP/1.1\r\n")
     assert_equal({"GET", path}, c.read_request_line)
 
-    path = "a" * (8192 - 13)
+    path = "/" + "a" * (8192 - 14)
     c = connection("GET #{path} HTTP/1.1\r\n")
     assert_equal(HTTP::Status::URI_TOO_LONG, c.read_request_line)
 
-    path = "a" * (32 - 14)
+    path = "/" + "a" * (32 - 15)
     c = connection("GET #{path} HTTP/1.1\r\n")
     c.max_request_line_size = 32
     assert_equal({"GET", path}, c.read_request_line)
 
-    path = "a" * (32 - 13)
+    path = "/" + "a" * (32 - 14)
     c = connection("GET #{path} HTTP/1.1\r\n")
     c.max_request_line_size = 32
     assert_equal(HTTP::Status::URI_TOO_LONG, c.read_request_line)
@@ -64,6 +76,14 @@ class HTTP1::ConnectionTest < Minitest::Test
 
     # INVALID: missing request-target and HTTP-version
     c = connection("GET\r\n")
+    assert_equal(HTTP::Status::BAD_REQUEST, c.read_request_line)
+
+    # INVALID: empty method
+    c = connection(" / HTTP/1.1\r\n")
+    assert_equal(HTTP::Status::BAD_REQUEST, c.read_request_line)
+
+    # INVALID: empty request-target
+    c = connection("GET  HTTP/1.1\r\n")
     assert_equal(HTTP::Status::BAD_REQUEST, c.read_request_line)
 
     # INVALID: missing HTTP-version

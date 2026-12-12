@@ -113,19 +113,23 @@ module HTTP1
         end
 
         # request-line = method SP request-target SP HTTP-version
-        space_index = slice.index(SP)
-        return HTTP::Status::BAD_REQUEST unless space_index
+        token = read_token(slice)
+        return HTTP::Status::BAD_REQUEST if token.empty?
 
         # use static string for common methods instead of allocating a String
-        method = method_name(slice[0, space_index])
-        slice += space_index + 1
+        method = method_name(token)
+        slice += token.size
+        return HTTP::Status::BAD_REQUEST unless slice.first? == SP
+        slice += 1
 
-        # request-target
-        space_index = slice.index(SP)
-        return HTTP::Status::BAD_REQUEST unless space_index
+        # request-target = origin-form | absolute-form | authority-form | asterisk-form
+        bytes = read_request_target(slice)
+        return HTTP::Status::BAD_REQUEST if bytes.empty?
+        slice += bytes.size
+        return HTTP::Status::BAD_REQUEST unless slice.first? == SP
 
-        path = String.new(slice[0, space_index])
-        slice += space_index + 1
+        target = String.new(bytes)
+        slice += 1
 
         # HTTP-version
         case slice
@@ -138,8 +142,21 @@ module HTTP1
           return HTTP::Status::BAD_REQUEST
         end
 
-        {method, path}
+        {method, target}
       end
+    end
+
+    private def read_request_target(slice)
+      slice.each_with_index do |byte, index|
+        case byte
+        when 0x21, 0x24..0x3b, 0x3d, 0x3f..0x5b, 0x5d, 0x5f,0x61..0x7a, 0x7e
+          # valid character, but doesn't mean the request-target form is valid
+        else
+          return slice[0, index] if index > 0
+          break
+        end
+      end
+      Bytes.empty
     end
 
     private def http_version_like?(slice)
