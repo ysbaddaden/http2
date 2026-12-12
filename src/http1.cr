@@ -217,6 +217,9 @@ module HTTP1
           return HTTP::Status::REQUEST_HEADER_FIELDS_TOO_LARGE
         end
 
+        # field-line = field-name COLON OWS field-value OWS
+
+        # FIXME: scan and validate the field-name (token?)
         colon_index = slice.index(COLON)
         return HTTP::Status::BAD_REQUEST unless colon_index
         return HTTP::Status::BAD_REQUEST if (ws_index = slice.index(SP)) && (ws_index < colon_index)
@@ -226,12 +229,12 @@ module HTTP1
         slice += colon_index + 1
 
         # OWS before field-value
-        while slice.first? == SP
+        while slice.first?.in?(SP, HTAB)
           slice += 1
         end
 
         # OWS after field-value
-        while slice.last? == SP
+        while slice.last?.in?(SP, HTAB)
           slice = Slice.new(slice.to_unsafe, slice.size - 1)
         end
 

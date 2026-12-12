@@ -220,7 +220,7 @@ class HTTP1::ConnectionTest < Minitest::Test
     assert_equal HTTP::Headers{"some-name" => "value"}, headers
 
     # OWS around value
-    c = connection("name:  value   \r\n\r\n")
+    c = connection("name:  \tvalue   \t\r\n\r\n")
     c.read_fields(headers = HTTP::Headers.new)
     assert_equal HTTP::Headers{"name" => "value"}, headers
 
