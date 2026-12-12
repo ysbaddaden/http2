@@ -59,7 +59,10 @@ class HTTP::Server
     in Tuple(String, String)
       method, path = result
     in HTTP::Status
-      bad_request(connection, result)
+      # h2spec interprets HTTP/1 errors as HTTP/2 frames.
+      {% unless flag?(:h2spec) %}
+        bad_request(connection, result)
+      {% end %}
       return
     in Nil
       return
