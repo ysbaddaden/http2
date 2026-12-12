@@ -397,9 +397,10 @@ module HTTP1
             yield HTTP::Status::BAD_REQUEST
           elsif content_length
             yield HTTP::Status::BAD_REQUEST
-          elsif transfer_encoding == "chunked"
+          elsif transfer_encoding.compare("chunked", case_insensitive: true) == 0
             HTTP::ChunkedContent.new(self)
           else
+            # TODO: distinguish case where chunked isn't the last encoding (must return BAD_REQUEST)
             yield HTTP::Status::NOT_IMPLEMENTED
           end
         elsif content_length && transfer_encoding.nil?

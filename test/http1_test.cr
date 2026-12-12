@@ -1,5 +1,6 @@
 require "./test_helper"
 require "../src/http1"
+require "compress/gzip"
 
 class HTTP1::ConnectionTest < Minitest::Test
   private class UnbufferedInput < IO::Memory
@@ -511,29 +512,48 @@ class HTTP1::ConnectionTest < Minitest::Test
   end
 
   def test_chunked_content
-    headers = HTTP::Headers{"transfer-encoding" => "chunked"}
+    [
+      "chunked",
+      "Chunked",
+      "ChUnKeD",
+      "CHUNKED",
+    ].each do |chunked|
+      headers = HTTP::Headers{"transfer-encoding" => chunked}
 
-    c = connection("0\r\n\r\n")
-    assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
-    assert_equal "", content.try(&.gets_to_end)
-    refute c.faulty?
+      c = connection("0\r\n\r\n")
+      assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
+      assert_equal "", content.try(&.gets_to_end)
+      refute c.faulty?
 
-    c = connection("5\r\n12345\r\n0\r\n\r\n")
-    assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
-    assert_equal "12345", content.try(&.gets_to_end)
-    refute c.faulty?
+      c = connection("5\r\n12345\r\n0\r\n\r\n")
+      assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
+      assert_equal "12345", content.try(&.gets_to_end)
+      refute c.faulty?
 
-    c = connection("1\r\n.\r\n2\r\n..\r\n3\r\n...\r\n0\r\n\r\n")
-    assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
-    assert_equal ".", content.try(&.gets(1))
-    assert_equal "..", content.try(&.gets(2))
-    assert_equal "...", content.try(&.gets(3))
-    refute c.faulty?
+      c = connection("1\r\n.\r\n2\r\n..\r\n3\r\n...\r\n0\r\n\r\n")
+      assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
+      assert_equal ".", content.try(&.gets(1))
+      assert_equal "..", content.try(&.gets(2))
+      assert_equal "...", content.try(&.gets(3))
+      refute c.faulty?
 
-    c = connection("1\r\n.\r\n2\r\n..\r\n3\r\n...\r\n0\r\n\r\n")
-    assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
-    assert_equal "......", content.try(&.gets_to_end)
-    refute c.faulty?
+      c = connection("1\r\n.\r\n2\r\n..\r\n3\r\n...\r\n0\r\n\r\n")
+      assert_instance_of HTTP::ChunkedContent, content = c.content(headers) { |status| flunk "Unexpected content error: #{status}" }
+      assert_equal "......", content.try(&.gets_to_end)
+      refute c.faulty?
+    end
+  end
+
+  def test_unsupported_transfer_encoding
+    compressed = IO::Memory.new
+    Compress::Gzip::Writer.open(compressed) { |gzip| gzip << "12345" }
+
+    headers = HTTP::Headers{"transfer-encoding" => "gzip, chunked"}
+    c = connection("#{compressed.size.to_s(16)}\r\n#{compressed}\r\n0\r\n\r\n")
+
+    status = nil
+    assert_nil c.content(headers) { |s| status = s; break }
+    assert_equal HTTP::Status::NOT_IMPLEMENTED, status
   end
 
   # Conflicting framing is rejected and requires closing the connection.
