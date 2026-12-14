@@ -256,6 +256,7 @@ module HTTP2
           read_headers_payload(frame, size) do |buffer|
             if stream.received_final_headers?
               decode_headers(buffer, trailers = HTTP::Headers.new)
+              validate_headers(trailers, pseudo: nil)
               stream.trailers = trailers
             else
               stream.headers.clear
@@ -288,7 +289,13 @@ module HTTP2
     end
 
     private def decode_headers(buffer, headers : HTTP::Headers)
-      hpack_decoder.decode(buffer, headers)
+      hpack_decoder.decode(buffer) do |name, value|
+        # https://www.rfc-editor.org/info/rfc9113/#section-8.2.1
+        if invalid_field_name?(name.to_slice) || invalid_field_value?(value.to_slice)
+          raise Error.protocol_error("MALFORMED header")
+        end
+        headers.unsafe_add(name, value)
+      end
 
       if limit = local_settings.max_header_list_size
         size = 0_u64
@@ -302,6 +309,23 @@ module HTTP2
           raise Error.enhance_your_calm("decoded headers exceed MAX_HEADER_LIST_SIZE")
         end
       end
+    end
+
+    private def invalid_field_name?(slice)
+      slice += 1 if slice.first? == ':'.ord
+
+      slice.empty? || slice.any? do |byte|
+        byte == 0x3a ||
+          0x00 <= byte <= 0x20 ||
+          0x41 <= byte <= 0x5a ||
+          byte >= 0x7f
+      end
+    end
+
+    private def invalid_field_value?(slice)
+      slice.any? { |byte| byte.in?(0x00, 0x0a, 0x0d) } ||
+        slice.first?.in?(0x20, 0x09) ||
+        slice.last?.in?(0x20, 0x09)
     end
 
     private def validate_request_headers(headers : HTTP::Headers) : Nil
@@ -327,18 +351,20 @@ module HTTP2
       validate_headers(headers, RESPONSE_PSEUDO_HEADERS)
     end
 
-    private def validate_headers(headers : HTTP::Headers, pseudo : Array(String)) : Nil
+    private def validate_headers(headers : HTTP::Headers, pseudo : Enumerable(String)?) : Nil
       regular = false
 
       headers.each_key do |name|
-        # special colon (:) headers MUST come before the regular headers
-        regular ||= !name.starts_with?(':')
+        special = name.starts_with?(':')
 
-        if (name.starts_with?(':') && (regular || !pseudo.includes?(name))) || ("A".."Z").covers?(name)
+        # special colon (:) headers MUST come before the regular headers
+        regular ||= !special
+
+        if special && (regular || !pseudo.try(&.includes?(name)) || headers.get(name).size != 1)
           raise Error.protocol_error("MALFORMED #{name} header")
         end
 
-        if name == "connection"
+        if name.in?("connection", "proxy-connection", "keep-alive", "transfer-encoding", "upgrade")
           raise Error.protocol_error("MALFORMED #{name} header")
         end
 

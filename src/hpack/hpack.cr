@@ -34,8 +34,12 @@ module HTTP2
         @table = DynamicTable.new(@max_table_size)
       end
 
-      # TODO: remove *headers* argument, and yield name, value instead
-      def decode(bytes, headers = HTTP::Headers.new)
+      def decode(bytes, headers = HTTP::Headers.new) : HTTP::Headers
+        decode(bytes) { |name, value| headers.unsafe_add(name, value) }
+        headers
+      end
+
+      def decode(bytes, & : String, String ->) : Nil
         @reader = SliceReader.new(bytes)
         decoded_common_headers = false
 
@@ -72,10 +76,8 @@ module HTTP2
           end
 
           decoded_common_headers = 0 < index < STATIC_TABLE_SIZE
-          headers.unsafe_add(name, value)
+          yield name, value
         end
-
-        headers
       rescue ex : IndexError
         raise Error.new("invalid compression")
       end
