@@ -33,10 +33,13 @@ module H2Conformance
       Frame.new((header & 255).to_u8, flags, stream, payload)
     end
 
-    def request(end_stream = true, method = "GET")
+    def request_headers(method = "GET")
       headers = HTTP::Headers{":method" => method, ":scheme" => "http", ":authority" => "localhost", ":path" => "/"}
-      payload = HTTP2::HPACK::Encoder.new(huffman: false).encode(headers)
-      send_frame(1_u8, end_stream ? 5_u8 : 4_u8, 1_u32, payload)
+      HTTP2::HPACK::Encoder.new(huffman: false).encode(headers)
+    end
+
+    def request(end_stream = true, method = "GET")
+      send_frame(1_u8, end_stream ? 5_u8 : 4_u8, 1_u32, request_headers(method))
     end
 
     def handshake
