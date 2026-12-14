@@ -123,8 +123,12 @@ module HTTP2
     # ignored.
     def receive : Frame?
       frame = read_frame_header
-      stream = frame.stream
 
+      if frame.type == Frame::Type::CONTINUATION
+        raise Error.protocol_error("UNEXPECTED CONTINUATION frame")
+      end
+
+      stream = frame.stream
       stream.receiving(frame)
 
       case frame.type
@@ -161,9 +165,6 @@ module HTTP2
 
       when Frame::Type::WINDOW_UPDATE
         read_window_update_frame(frame)
-
-      when Frame::Type::CONTINUATION
-        raise Error.protocol_error("UNEXPECTED CONTINUATION frame")
 
       else
         read_unsupported_frame(frame)
