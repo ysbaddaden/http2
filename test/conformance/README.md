@@ -20,16 +20,24 @@ Completed upstream groups:
 
 Remaining work:
 
-- HTTP/2 connection preface, remaining stream states, concurrency, and priorities.
-- Generic cases, with explicit mappings for cases already covered above.
+- HTTP/2 invalid connection preface, any remaining stream-state cases, and concurrency.
+- Remaining generic frame and HPACK cases, with explicit mappings for duplicates.
 - Complete case inventory and parity comparison, TLS, CI replacement, and removal
   of the Go tool's server workarounds.
 - Update HTTP/2 expectations to RFC 9113 in a separate post-step.
+
+Generic coverage added:
+
+- All generic/2 stream-state acceptance cases.
+- generic/3.1, 3.2, 3.9, and 3.10: all cases.
+- generic/4/2 (HEAD) and /4 (POST with trailers); /1 and /3 duplicate
+  generic/3.2/1 and generic/3.1/1.
+- generic/1/1 duplicates http2/3.5/1.
 
 Known defects exposed by the port:
 
 - `http2/5.1.1/2`: opening stream 3 after stream 5 returns STREAM_CLOSED instead
   of PROTOCOL_ERROR. The registry treats skipped IDs as closed without retaining
   whether they were ever opened. The upstream assertion is pending until error classification is revisited.
-- Response finalization can raise unhandled exceptions in server fibers after
-  resets or disconnects. Minitest does not count these background exceptions.
+- Response-finalization errors after resets or disconnects are now handled at
+  the request-fiber boundary, with dedicated cleanup regression tests.
