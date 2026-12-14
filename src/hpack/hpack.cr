@@ -34,6 +34,7 @@ module HTTP2
         @table = DynamicTable.new(@max_table_size)
       end
 
+      # TODO: remove *headers* argument, and yield name, value instead
       def decode(bytes, headers = HTTP::Headers.new)
         @reader = SliceReader.new(bytes)
         decoded_common_headers = false
@@ -71,7 +72,7 @@ module HTTP2
           end
 
           decoded_common_headers = 0 < index < STATIC_TABLE_SIZE
-          headers.add(name, value)
+          headers.unsafe_add(name, value)
         end
 
         headers

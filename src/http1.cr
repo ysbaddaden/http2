@@ -223,7 +223,10 @@ module HTTP1
     # a `HTTP::Status` on error (a server can respond with an approriate status
     # code).
     def read_fields(fields : HTTP::Headers) : HTTP::Status?
-      read_fields { |name, value| fields.add?(name, value) }
+      read_fields do |name, value|
+        fields.unsafe_add(name, value)
+        true
+      end
     end
 
     def read_fields(& : String, String -> Bool) : HTTP::Status?
