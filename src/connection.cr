@@ -433,6 +433,7 @@ module HTTP2
           hpack_decoder.max_table_size = value.to_i32
 
         when Settings::Identifier::INITIAL_WINDOW_SIZE
+          raise Error.flow_control_error if value > MAXIMUM_WINDOW_SIZE
           difference = value.to_i32 - remote_settings.initial_window_size
 
           # adjust windows size for all control-flow streams (doesn't affect
