@@ -33,6 +33,12 @@ module H2Conformance
       Frame.new((header & 255).to_u8, flags, stream, payload)
     end
 
+    def request(end_stream = true, method = "GET")
+      headers = HTTP::Headers{":method" => method, ":scheme" => "http", ":authority" => "localhost", ":path" => "/"}
+      payload = HTTP2::HPACK::Encoder.new(huffman: false).encode(headers)
+      send_frame(1_u8, end_stream ? 5_u8 : 4_u8, 1_u32, payload)
+    end
+
     def handshake
       @io << "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
       send_frame(4_u8)
@@ -66,6 +72,21 @@ module H2Conformance
       assert frame.payload.size >= 8
       code = IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[4, 4])
       assert codes.includes?(code), "Unexpected GOAWAY error #{code}, expected #{codes}"
+      return
+    end
+  rescue IO::EOFError
+    # h2spec also accepts connection closure.
+  end
+
+  def assert_stream_error(peer, *codes)
+    loop do
+      frame = peer.read_frame
+      next unless frame.type == 3 || frame.type == 7
+      offset = frame.type == 7 ? 4 : 0
+      assert frame.payload.size >= offset + 4
+      assert_equal 1, frame.stream if frame.type == 3
+      code = IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[offset, 4])
+      assert codes.includes?(code), "Unexpected error #{code}, expected #{codes}"
       return
     end
   rescue IO::EOFError
