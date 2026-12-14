@@ -652,6 +652,10 @@ module HTTP1
       @io.flush
     end
 
+    def close : Nil
+      @io.close
+    end
+
     def read_crlf? : Bool
       buf = uninitialized UInt8[2]
       size = @io.read_fully(buf.to_slice)
