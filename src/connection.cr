@@ -66,12 +66,12 @@ module HTTP2
       @closed = false
 
       @hpack_encoder = HPACK::Encoder.new(
-        max_table_size: local_settings.header_table_size,
+        max_table_size: remote_settings.header_table_size,
         indexing: HPACK::Indexing::NONE,
         huffman: true
       )
       @hpack_decoder = HPACK::Decoder.new(
-        max_table_size: remote_settings.header_table_size
+        max_table_size: local_settings.header_table_size,
       )
 
       @inbound_window_size = DEFAULT_INITIAL_WINDOW_SIZE
