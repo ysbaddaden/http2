@@ -580,7 +580,7 @@ module HTTP2
 
     # Sends a SETTINGS frame for the current `#local_settings` values.
     def send_settings : Nil
-      send Frame.new(HTTP2::Frame::Type::SETTINGS, streams.find(0), payload: local_settings.to_payload)
+      @mutex.to_reference.synchronize { write_settings }
     end
 
     private def write(frame : Frame, flush = true)
