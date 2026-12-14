@@ -652,7 +652,7 @@ module HTTP1
       @io.flush
     end
 
-    def close : Nil
+    def close(error = nil) : Nil
       @io.close
     end
 

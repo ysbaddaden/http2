@@ -64,6 +64,8 @@ class HTTP::Client
   # Identical to the original constructor with the addition of the *protocol*
   # argument that can be `h1` for HTTP/1.1, `h2` for HTTP/2 or `h2c` for HTTP/1
   # upgrade to HTTP/2 (no TLS) or HTTP/2 protocol negotiation (TLS).
+  #
+  # WARNING: There is no auto-retry on stale connections.
   def initialize(host : String, port = nil, tls : TLSContext = nil, @protocol : Protocol = :h2c, @oneshot : Bool = false)
     previous_def(host, port, tls)
 
@@ -78,86 +80,78 @@ class HTTP::Client
     @reconnect = false
   end
 
-  def authority : String
-    host_header
-  end
-
-  def scheme : String
-    @tls ? "https" : "http"
-  end
-
-  private def set_defaults(request)
+  private def set_defaults(request, decompress)
     request.headers["user-agent"] ||= "Crystal"
-
-    # TODO: support implicit compression
-
-    # if implicit_compression?(request)
-    #   request.headers["accept-encoding"] = "gzip, deflate"
-    # end
+    request.headers["accept-encoding"] = "gzip, deflate" if decompress
   end
 
   private def exec_internal(request)
-    set_defaults(request)
+    decompress = implicit_compression?(request)
+    set_defaults(request, decompress)
     run_before_request_callbacks(request)
 
     case connection = self.connection
     in HTTP2::Connection
       http2_request(connection, request) do |stream, response|
-        response.body = stream.data.gets_to_end
+        unless request.ignore_body?
+          response.body = http_body(stream.data, response.headers, decompress).try(&.gets_to_end)
+        end
         response
       end
     in HTTP1::Connection
       http1_request(connection, request) do |response|
-        # TODO: determine if body is mandatory
-        content = connection.content(response.headers) do |error|
-          raise "Invalid HTTP request content"
+        unless request.ignore_body?
+          content = http1_content(connection, response)
+          response.body = http_body(content, response.headers, decompress).try(&.gets_to_end)
         end
-        response.body = content.try(&.gets_to_end)
         response
       end
     end
   end
 
   private def exec_internal(request, &block : Response -> T) : T forall T
-    set_defaults(request)
+    decompress = implicit_compression?(request)
+    set_defaults(request, decompress)
     run_before_request_callbacks(request)
 
     case connection = self.connection
     in HTTP2::Connection
       http2_request(connection, request) do |stream, response|
-        response.body_io = stream.data
+        unless request.ignore_body?
+          response.body_io = http_body(stream.data, response.headers, decompress)
+        end
         yield response
       end
     in HTTP1::Connection
       http1_request(connection, request) do |response|
-        # TODO: determine if body is mandatory
-        content = connection.content(response.headers) do |error|
-          raise "Invalid HTTP request content"
+        unless request.ignore_body?
+          content = http1_content(connection, response)
+          response.body_io = http_body(content, response.headers, decompress)
         end
-        response.body_io = connection.content
         yield response
       end
     end
   end
 
   private def http2_request(connection, request, &)
-    # create stream
-    stream = @mutex.synchronize do
-      stream_ = connection.streams.create
-      http2_requests[stream_.id] = Fiber.current
-      stream_
-    end
+    stream = connection.streams.create
 
     begin
       # send request
       headers = request.headers
       headers[":method"] = request.method
       headers[":path"] = request.resource
-      headers[":scheme"] = scheme
-      headers[":authority"] ||= authority
+      headers[":scheme"] = @tls ? "https" : "http"
+      headers[":authority"] ||= host_header
       stream.send_headers(headers)
 
-      # wait for response
+      # wait for response, synchronize with #http2_receive_frames
+      @mutex.synchronize do
+        if connection.closed?
+          raise "HTTP2 connection has been closed"
+        end
+        http2_requests[stream.id] = Fiber.current
+      end
       Fiber.suspend
 
       if connection.closed?
@@ -213,8 +207,67 @@ class HTTP::Client
     raise exception.not_nil!
   end
 
+  private def http1_content(connection, response)
+    mandatory = Response.mandatory_body?(response.status)
+
+    connection.content(response.headers, mandatory) do |error|
+      raise "Invalid HTTP request body"
+    end
+  end
+
+  private def http_body(io, headers, decompress)
+    if io
+      io = http_content_encoding(io, headers) if decompress
+      http_content_type_charset(io, headers)
+    end
+  end
+
+  private def http_content_encoding(io, headers)
+    return io unless encoding = headers["content-encoding"]?
+
+    {% unless flag?(:without_zlib) %}
+      # TODO: shall we compare case insensitively?
+      case encoding
+      when "gzip", "x-gzip"
+        headers.delete("content-encoding")
+        headers.delete("content-length")
+        return Compress::Gzip::Reader.new(io, sync_close: true)
+      when "deflate"
+        headers.delete("content-encoding")
+        headers.delete("content-length")
+        return Compress::Zlib::Reader.new(io, sync_close: true)
+      end
+    {% end %}
+
+    raise "Unsupported HTTP content-encoding"
+  end
+
+  private def http_content_type_charset(io, headers)
+    content_type = headers["content-type"]?
+    return io unless content_type
+
+    mime_type = MIME::MediaType.parse?(content_type)
+    return io unless mime_type
+
+    charset = mime_type["charset"]?
+    return io if !charset || charset == "utf-8"
+
+    io.set_encoding(charset, invalid: :skip)
+    io
+  end
+
   def close : Nil
-    @connection.try(&.close)
+    close_impl
+  end
+
+  private def close_impl(connection = @connection, error = nil)
+    begin
+      connection.try(&.close(error))
+      @connection = nil
+    ensure
+      @io.try(&.close)
+      @io = nil
+    end
   rescue IO::Error
   end
 
@@ -226,6 +279,7 @@ class HTTP::Client
     @connection ||= connect(io)
   end
 
+  @[NoInline]
   private def connect(io)
     case @protocol
     in .h2?
@@ -233,13 +287,6 @@ class HTTP::Client
     in .h2c?, .h1?
       HTTP1::Connection.new(io)
     end
-  # rescue HTTP2::Error
-  #   begin
-  #     connection.close(error)
-  #   ensure
-  #     io.close
-  #     @io = nil
-  #   end
   end
 
   private def http2_connect(io) : HTTP2::Connection
@@ -256,6 +303,9 @@ class HTTP::Client
     spawn(name: "http2-connection") { http2_receive_frames(connection) }
 
     connection
+  rescue error : HTTP2::Error
+    close_impl(connection, error)
+    raise error
   end
 
   private def http2_receive_frames(connection)
@@ -280,10 +330,15 @@ class HTTP::Client
         return
       end
     end
-  rescue exception : HTTP2::Error
-    HTTP2::Log.trace { "; #{exception.class.name}: #{exception.message}" }
-    connection.close # rescue nil
-    @http2_requests.try(&.each { |_, fiber| fiber.enqueue })
+  rescue ex : HTTP2::Error | IO::Error
+    HTTP2::Log.trace { "; #{ex.class.name}: #{ex.message}" }
+  ensure
+    connection.close rescue nil
+
+    # wake any pending request
+    @mutex.synchronize do
+      @http2_requests.try(&.each { |_, fiber| fiber.enqueue })
+    end
   end
 
   private def io
