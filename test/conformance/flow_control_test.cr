@@ -32,6 +32,33 @@ class H2FlowControlTest < Minitest::Test
     end
   end
 
+  def test_http2_6_9_2_1_window_change_after_headers
+    with_peer do |peer|
+      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 0])
+      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.request
+      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 1])
+      frame = peer.next_frame(0_u8)
+      assert_equal 1, frame.stream
+      assert_equal 1, frame.payload.size
+    end
+  end
+
+  def test_http2_6_9_2_2_negative_window
+    with_peer do |peer|
+      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 3])
+      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.request
+      assert_equal 3, peer.next_frame(0_u8).payload.size
+      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 2])
+      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.send_frame(8_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 2])
+      frame = peer.next_frame(0_u8)
+      assert_equal 1, frame.stream
+      assert_equal 1, frame.payload.size
+    end
+  end
+
   private def assert_small_window(settings)
     with_peer do |peer|
       peer.send_frame(4_u8, payload: settings)

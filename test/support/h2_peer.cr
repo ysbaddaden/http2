@@ -97,7 +97,7 @@ module H2Conformance
   end
 
   def with_peer(&)
-    server = Server.new { |context| context.response.print "ok" }
+    server = Server.new { |context| context.response.print "success" }
     listener = TCPServer.new("127.0.0.1", 0)
     address = listener.local_address
     spawn { server.handle_client(listener.accept) }
