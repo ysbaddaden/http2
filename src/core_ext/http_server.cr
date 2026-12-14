@@ -281,4 +281,18 @@ class HTTP::Server
       "connection" => "close",
     }
   end
+
+  def close : Nil
+    return if closed?
+    @closed = true
+
+    @sockets.each do |socket|
+      socket.close
+    rescue
+      # ignore exception on close
+    end
+
+    @listening = false
+    @sockets.clear
+  end
 end
