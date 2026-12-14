@@ -59,10 +59,7 @@ class HTTP::Server
     in Tuple(String, String)
       method, path = result
     in HTTP::Status
-      # h2spec interprets HTTP/1 errors as HTTP/2 frames.
-      {% unless flag?(:h2spec) %}
-        bad_request(connection, result)
-      {% end %}
+      bad_request(connection, result)
       return
     in Nil
       return
@@ -84,11 +81,6 @@ class HTTP::Server
     # silence
   ensure
     begin
-      {% if flag?(:h2spec) %}
-        # FIXME: works around a bug in h2spec where the GOAWAY frame may
-        # sometimes not be read *before* it notices that the IO is closed.
-        sleep(100.milliseconds)
-      {% end %}
       io.close
     rescue ex : IO::Error {% unless flag?(:without_openssl) %} | OpenSSL::SSL::Error {% end %}
       # silence

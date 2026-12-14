@@ -20,32 +20,14 @@ jobs:
       - uses: actions/checkout@v4
       - uses: crystal-lang/install-crystal@v1
       - run: shards install
+      - run: make ssl
       - run: timeout 5m make test
 
-  h2spec:
+  conformance_tls:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: crystal-lang/install-crystal@v1
-
-      - run: make bin/server CRFLAGS=-Dh2spec
-      - run: ./bin/server &
-
-      - run: wget -O - "https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz" | tar zx -C bin
-      - run: ./bin/h2spec --version
-      - run: timeout 5m ./bin/h2spec --strict --port 9292 --insecure
-
-  h2spec_tls:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: crystal-lang/install-crystal@v1
-
-      - run: make bin/server CRFLAGS=-Dh2spec
+      - run: shards install
       - run: make ssl
-      - run: TLS=1 ./bin/server &
-
-      - run: curl -L "https://github.com/summerwind/h2spec/releases/download/v2.6.0/h2spec_linux_amd64.tar.gz" | tar zx -C bin
-      - run: ./bin/h2spec --version
-      - run: timeout 5m ./bin/h2spec --strict --port 9292 --tls --insecure
-
+      - run: TLS=1 timeout 5m crystal run test/conformance/*_test.cr -- --chaos --parallel 4
