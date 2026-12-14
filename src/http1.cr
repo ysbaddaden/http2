@@ -326,22 +326,25 @@ module HTTP1
         via
         www-authenticate
       ] %}
-      return {{name}} if case_insensitive_eq?({{name}}, slice)
+      return {{name}} if normalized_eq?({{name}}, slice)
       {% end %}
 
       # fallback: allocate a string
       String.new(slice)
     end
 
-    private def case_insensitive_eq?(name, slice)
+    private def normalized_eq?(name, slice)
       return false unless name.bytesize == slice.size
 
       a, b = name.to_unsafe, slice.to_unsafe
       limit = a + name.bytesize
 
       until a == limit
-        return false unless a.value == b.value # fast-path
-        return false unless normalize_byte(a.value) == normalize_byte(b.value) # slow-path
+        unless a.value == b.value # fast-path
+          unless normalize_byte(a.value) == normalize_byte(b.value) # slow-path
+            return false
+          end
+        end
         a += 1
         b += 1
       end
