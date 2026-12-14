@@ -11,6 +11,8 @@ module H2Conformance
   class Peer
     record Frame, type : UInt8, flags : UInt8, stream : UInt32, payload : Bytes
 
+    getter settings = {} of UInt16 => UInt32
+
     def initialize(@io : TCPSocket)
       @io.read_timeout = 2.seconds
       @io.write_timeout = 2.seconds
@@ -55,6 +57,11 @@ module H2Conformance
         raise "Expected SETTINGS during handshake" unless frame.type == 4
         if frame.flags & 1 == 0
           settings = true
+          payload = IO::Memory.new(frame.payload)
+          (frame.payload.size // 6).times do
+            id = payload.read_bytes(UInt16, IO::ByteFormat::BigEndian)
+            @settings[id] = payload.read_bytes(UInt32, IO::ByteFormat::BigEndian)
+          end
           send_frame(4_u8, 1_u8)
         else
           ack = true

@@ -20,8 +20,8 @@ Completed upstream groups:
 
 Remaining work:
 
-- HTTP/2 invalid connection preface, any remaining stream-state cases, and concurrency.
-- Remaining generic frame and HPACK cases, with explicit mappings for duplicates.
+- HTTP/2 invalid connection preface (http2/3.5/2).
+- See [COVERAGE.md](COVERAGE.md) for all 147 upstream case mappings.
 - Complete case inventory and parity comparison, TLS, CI replacement, and removal
   of the Go tool's server workarounds.
 - Update HTTP/2 expectations to RFC 9113 in a separate post-step.
@@ -32,7 +32,9 @@ Generic coverage added:
 - generic/3.1, 3.2, 3.9, and 3.10: all cases.
 - generic/4/2 (HEAD) and /4 (POST with trailers); /1 and /3 duplicate
   generic/3.2/1 and generic/3.1/1.
-- generic/1/1 duplicates http2/3.5/1.
+- generic/1/1 duplicates http2/3.5/1; generic/3.7/1 duplicates http2/6.7/1.
+- generic/3.3, 3.4, 3.5, 3.8, and 5: all cases.
+- HTTP/2 concurrency is ported; it skips when no limit is advertised.
 
 Known defects exposed by the port:
 
