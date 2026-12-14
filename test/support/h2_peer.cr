@@ -59,6 +59,19 @@ module H2Conformance
     end
   end
 
+  def assert_connection_error(peer, *codes)
+    loop do
+      frame = peer.read_frame
+      next unless frame.type == 7
+      assert frame.payload.size >= 8
+      code = IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[4, 4])
+      assert codes.includes?(code), "Unexpected GOAWAY error #{code}, expected #{codes}"
+      return
+    end
+  rescue IO::EOFError
+    # h2spec also accepts connection closure.
+  end
+
   def with_peer(&)
     server = Server.new { |context| context.response.print "ok" }
     listener = TCPServer.new("127.0.0.1", 0)
