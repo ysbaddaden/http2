@@ -348,9 +348,11 @@ class HTTP::Client
 
     io = previous_def
 
-    if @tls && io.is_a?(OpenSSL::SSL::Socket::Server)
-      @protocol = io.alpn_protocol == "h2" ? Protocol::H2 : Protocol::H1
-    end
+    {% unless flag?(:without_openssl) %}
+      if @tls && io.is_a?(OpenSSL::SSL::Socket::Client)
+        @protocol = io.alpn_protocol == "h2" ? Protocol::H2 : Protocol::H1
+      end
+    {% end %}
 
     io
   end
