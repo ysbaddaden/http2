@@ -1,0 +1,75 @@
+require "socket"
+require "../../src/server"
+
+module H2Conformance
+  private class Server < HTTP::Server
+    def handle_client(io)
+      super(io)
+    end
+  end
+
+  class Peer
+    record Frame, type : UInt8, flags : UInt8, stream : UInt32, payload : Bytes
+
+    def initialize(@io : TCPSocket)
+      @io.read_timeout = 2.seconds
+      @io.write_timeout = 2.seconds
+    end
+
+    def send_frame(type : UInt8, flags = 0_u8, stream = 0_u32, payload = Bytes.empty)
+      @io.write_bytes((payload.size.to_u32 << 8) | type, IO::ByteFormat::BigEndian)
+      @io.write_byte(flags)
+      @io.write_bytes(stream, IO::ByteFormat::BigEndian)
+      @io.write(payload)
+      @io.flush
+    end
+
+    def read_frame
+      header = @io.read_bytes(UInt32, IO::ByteFormat::BigEndian)
+      flags = @io.read_byte.not_nil!
+      stream = @io.read_bytes(UInt32, IO::ByteFormat::BigEndian)
+      payload = Bytes.new((header >> 8).to_i)
+      @io.read_fully(payload)
+      Frame.new((header & 255).to_u8, flags, stream, payload)
+    end
+
+    def handshake
+      @io << "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+      send_frame(4_u8)
+      settings = ack = false
+      until settings && ack
+        frame = read_frame
+        raise "Expected SETTINGS during handshake" unless frame.type == 4
+        if frame.flags & 1 == 0
+          settings = true
+          send_frame(4_u8, 1_u8)
+        else
+          ack = true
+        end
+      end
+    end
+
+    def next_frame(type : UInt8)
+      deadline = Time.instant + 2.seconds
+      loop do
+        raise "Timed out waiting for frame #{type}" if Time.instant >= deadline
+        frame = read_frame
+        return frame if frame.type == type
+      end
+    end
+  end
+
+  def with_peer(&)
+    server = Server.new { |context| context.response.print "ok" }
+    listener = TCPServer.new("127.0.0.1", 0)
+    address = listener.local_address
+    spawn { server.handle_client(listener.accept) }
+    socket = TCPSocket.new(address.address, address.port)
+    peer = Peer.new(socket)
+    peer.handshake
+    yield peer
+  ensure
+    socket.try &.close
+    listener.try &.close
+  end
+end
