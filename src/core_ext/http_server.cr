@@ -69,7 +69,7 @@ class HTTP::Server
     when "HTTP/1.1", "HTTP/1.0"
       handle_http1_connection(connection, scheme, method, path)
     when "HTTP/2.0"
-      if method == "PRI" && path == "*"
+      if scheme == "http" && method == "PRI" && path == "*"
         handle_http2_connection(io)
       else
         bad_request(connection)
@@ -108,7 +108,7 @@ class HTTP::Server
       body = decode_body(content, headers)
       request = HTTP::Request.new(headers, body, connection.version)
 
-      if settings = http2_upgrade_request?(headers)
+      if scheme == "http" && (settings = http2_upgrade_request?(headers))
         connection.http_upgrade("h2c")
         handle_http2_connection(connection.io, request, Base64.decode(settings), alpn: "h2c")
         return
