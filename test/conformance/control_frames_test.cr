@@ -38,7 +38,7 @@ class H2ControlFramesTest < Minitest::Test
     with_peer do |peer|
       peer.request(end_stream: false)
       peer.send_frame(3_u8, stream: 1_u32, payload: Bytes[0, 0, 0])
-      assert_stream_error(peer, 6_u32)
+      assert_connection_error(peer, 6_u32)
     end
   end
 
