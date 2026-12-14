@@ -15,4 +15,11 @@ class H2PrefaceTest < Minitest::Test
       assert_equal 0, frame.stream
     end
   end
+
+  def test_http2_3_5_2_invalid_preface
+    with_peer(handshake: false, tls: true) do |peer|
+      peer.send_raw("INVALID CONNECTION PREFACE\r\n\r\n".to_slice)
+      assert_connection_error(peer, 1_u32)
+    end
+  end
 end

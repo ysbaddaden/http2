@@ -1,6 +1,8 @@
 # h2spec port
 
-Run with `crystal run test/conformance/*_test.cr`.
+Run `make ssl` once, then `crystal run test/conformance/*_test.cr`.
+Use `H2_TLS=1` to exercise the full suite over TLS. The invalid-preface case
+always uses TLS to avoid interpreting HTTP/1 error responses as HTTP/2 frames.
 
 Cases retain upstream suite, section, and case numbers in their method names.
 Expectations still follow the cloned h2spec, including its acceptance of EOF
@@ -20,11 +22,12 @@ Completed upstream groups:
 
 Remaining work:
 
-- HTTP/2 invalid connection preface (http2/3.5/2).
-- See [COVERAGE.md](COVERAGE.md) for all 147 upstream case mappings.
-- Complete case inventory and parity comparison, TLS, CI replacement, and removal
-  of the Go tool's server workarounds.
 - Update HTTP/2 expectations to RFC 9113 in a separate post-step.
+- Revisit the pending stream-ID error classification.
+
+All 147 upstream cases are ported or mapped to equivalent coverage in
+[COVERAGE.md](COVERAGE.md). CI runs the Crystal suite over cleartext and TLS;
+the Go download and server workarounds have been removed.
 
 Generic coverage added:
 
@@ -43,3 +46,12 @@ Known defects exposed by the port:
   whether they were ever opened. The upstream assertion is pending until error classification is revisited.
 - Response-finalization errors after resets or disconnects are now handled at
   the request-fiber boundary, with dedicated cleanup regression tests.
+
+Validation at CI migration:
+
+- Full Crystal suite: 240 tests, no failures, five skips.
+- TLS conformance: 137 tests, no failures, one pending stream-ID case.
+- Existing Go binary, strict mode over cleartext against the sample server
+  built with its compatibility flag: 144/147 passed. Failures were generic/3.8/1,
+  http2/5.4.1/1, and http2/7/1, each reporting a TCP reset rather than the
+  expected connection-closed event. This comparison is not an all-green Go baseline.

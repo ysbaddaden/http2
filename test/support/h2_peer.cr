@@ -1,4 +1,5 @@
 require "socket"
+require "openssl"
 require "../../src/server"
 
 module H2Conformance
@@ -13,9 +14,7 @@ module H2Conformance
 
     getter settings = {} of UInt16 => UInt32
 
-    def initialize(@io : TCPSocket)
-      @io.read_timeout = 2.seconds
-      @io.write_timeout = 2.seconds
+    def initialize(@io : IO)
     end
 
     def send_frame(type : UInt8, flags = 0_u8, stream = 0_u32, payload = Bytes.empty)
@@ -42,6 +41,11 @@ module H2Conformance
 
     def request(end_stream = true, method = "GET")
       send_frame(1_u8, end_stream ? 5_u8 : 4_u8, 1_u32, request_headers(method))
+    end
+
+    def send_raw(bytes)
+      @io.write(bytes)
+      @io.flush
     end
 
     def send_preface
@@ -107,16 +111,47 @@ module H2Conformance
     # h2spec also accepts connection closure.
   end
 
-  def with_peer(handshake = true, &)
+  def with_peer(handshake = true, tls = ENV["TLS"]? == "1", &)
     server = Server.new { |context| context.response.print "success" }
     listener = TCPServer.new("127.0.0.1", 0)
     address = listener.local_address
-    spawn { server.handle_client(listener.accept) }
+
+    if tls
+      server_tls = OpenSSL::SSL::Context::Server.new
+      server_tls.certificate_chain = "ssl/server.crt"
+      server_tls.private_key = "ssl/server.key"
+      server_tls.alpn_protocol = "h2"
+    end
+
+    spawn do
+      accepted = listener.accept
+      accepted.read_timeout = 2.seconds
+      accepted.write_timeout = 2.seconds
+      if server_tls
+        server.handle_client(OpenSSL::SSL::Socket::Server.new(accepted, server_tls, sync_close: true))
+      else
+        server.handle_client(accepted)
+      end
+    end
+
     socket = TCPSocket.new(address.address, address.port)
-    peer = Peer.new(socket)
+    socket.read_timeout = 2.seconds
+    socket.write_timeout = 2.seconds
+
+    if tls
+      client_tls = OpenSSL::SSL::Context::Client.insecure
+      client_tls.alpn_protocol = "h2"
+      transport = OpenSSL::SSL::Socket::Client.new(socket, client_tls, sync_close: true)
+    else
+      transport = socket
+    end
+
+    peer = Peer.new(transport)
     peer.handshake if handshake
+
     yield peer
   ensure
+    transport.try &.close
     socket.try &.close
     listener.try &.close
   end
