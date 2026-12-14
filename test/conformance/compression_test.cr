@@ -28,6 +28,28 @@ class H2CompressionTest < Minitest::Test
     assert_invalid_representation(Bytes[0x00, 0x85, 0xf2, 0xb2, 0x4a, 0x84, 0xff, 0x87, 0x49, 0x51, 0xff, 0xff, 0xff, 0xfa, 0x7f])
   end
 
+  def test_hpack_2_3_3_1_invalid_index
+    assert_invalid_representation(Bytes[0xc6])
+  end
+
+  def test_hpack_2_3_3_2_invalid_literal_index
+    assert_invalid_representation(Bytes[0x7f, 0x07, 0x00])
+  end
+
+  def test_hpack_4_2_1_late_table_update
+    assert_invalid_representation(Bytes[0x21])
+  end
+
+  def test_hpack_6_3_1_oversized_table_update
+    with_peer do |peer|
+      payload = IO::Memory.new
+      payload.write(Bytes[0x3f, 0xe2, 0x1f]) # 4097, above the default table limit.
+      payload.write(peer.request_headers)
+      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
+      assert_connection_error(peer, 9_u32)
+    end
+  end
+
   private def assert_invalid_representation(bytes)
     with_peer do |peer|
       payload = IO::Memory.new
