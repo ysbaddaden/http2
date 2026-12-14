@@ -37,15 +37,19 @@ class HTTP::Request
   end
 
   def keep_alive?
-    if connection = @headers["connection"]?
-      if connection.compare("keep-alive", case_insensitive: true) == 0
-        return true
-      elsif connection.compare("close", case_insensitive: true) == 0
-        return false
-      elsif connection.compare("upgrade", case_insensitive: true) == 0
-        return false
+    keep_alive = @version == "HTTP/1.1"
+    if values = @headers.get?("connection")
+      values.each do |value|
+        value.split(',') do |token|
+          token = token.strip
+          if token.compare("close", case_insensitive: true) == 0
+            return false
+          elsif token.compare("keep-alive", case_insensitive: true) == 0
+            keep_alive = true
+          end
+        end
       end
     end
-    @version == "HTTP/1.1"
+    keep_alive
   end
 end
