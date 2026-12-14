@@ -199,7 +199,7 @@ module HTTP2
       flags = Frame::Flags.new(read_byte)
       _, stream_id = read_stream_id
 
-      if size > remote_settings.max_frame_size
+      if size > local_settings.max_frame_size
         raise Error.frame_size_error
       end
 

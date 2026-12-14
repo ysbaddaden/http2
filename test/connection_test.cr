@@ -2,6 +2,20 @@ require "./test_helper"
 require "../src/http2"
 
 class HTTP2::ConnectionTest < Minitest::Test
+  def test_local_frame_size_can_exceed_peer_receive_limit
+    connection = new_connection(:client,
+      {Frame::Type::HEADERS, Frame::Flags::END_HEADERS, 2, Bytes[0x88]},
+      {Frame::Type::DATA, Frame::Flags::END_STREAM, 2, Bytes.new(32768, 97_u8)})
+    connection.local_settings.max_frame_size = 32768
+    assert_equal 16384, connection.remote_settings.max_frame_size
+
+    connection.receive
+    frame = connection.receive.not_nil!
+    assert_equal Frame::Type::DATA, frame.type
+    assert_equal 32768, frame.size
+    assert_equal 32768, frame.stream.data.size
+  end
+
   def test_end_headers_payload_excludes_priority_padding_and_next_frame
     connection = new_connection(:client,
       {Frame::Type::HEADERS, Frame::Flags::END_HEADERS | Frame::Flags::PADDED | Frame::Flags::PRIORITY,
