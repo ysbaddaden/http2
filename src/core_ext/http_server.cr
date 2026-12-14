@@ -233,9 +233,15 @@ class HTTP::Server
   end
 
   private def handle_request(context : Context)
-    @handler.call(context)
-  ensure
-    context.response.close
+    begin
+      @handler.call(context)
+    ensure
+      context.response.close
+    end
+  rescue ex : IO::Error | HTTP::Server::ClientError
+    Log.debug(exception: ex) { "HTTP/2 client error" }
+  rescue ex
+    Log.error(exception: ex) { "Unhandled error" }
   end
 
   private def decode_body(body, headers)

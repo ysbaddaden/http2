@@ -138,8 +138,12 @@ class HTTP2::Output < HTTP::Server::Response::Output
   end
 
   def send_headers(description : String? = nil) : Nil
-    @sent_headers = true
-    @stream.send_headers(@headers)
+    if @stream.closed?
+      @closed = true
+    else
+      @sent_headers = true
+      @stream.send_headers(@headers)
+    end
   end
 
   def upgrade(protocol : String?, &block)
@@ -174,7 +178,7 @@ class HTTP2::Output < HTTP::Server::Response::Output
     @stream.send_data(slice)
     slice.size
   rescue ex : IO::Error
-    unbuffered_close
+    @closed = true
     raise HTTP::Server::ClientError.new("Error while writing data to the client", ex)
   end
 
@@ -182,9 +186,13 @@ class HTTP2::Output < HTTP::Server::Response::Output
   end
 
   def unbuffered_close : Nil
+    return if closed?
+
     @closed = true
+    return if @stream.closed?
+
     @stream.send_data("", flags: Frame::Flags::END_STREAM)
-    @stream.send_rst_stream(HTTP2::Error::Code::NO_ERROR)
+    @stream.send_rst_stream(HTTP2::Error::Code::NO_ERROR) unless @stream.closed?
   end
 end
 

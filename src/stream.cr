@@ -75,6 +75,11 @@ module HTTP2
       @data = Data.new(self, connection.local_settings.initial_window_size)
     end
 
+    # Whether the stream or its connection is closed.
+    def closed? : Bool
+      state.closed? || connection.closed?
+    end
+
     # Returns true if the stream is in an active `#state`, that is OPEN or
     # HALF_CLOSED (local or remote).
     def active? : Bool
