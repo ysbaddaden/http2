@@ -42,8 +42,12 @@ module H2Conformance
       send_frame(1_u8, end_stream ? 5_u8 : 4_u8, 1_u32, request_headers(method))
     end
 
-    def handshake
+    def send_preface
       @io << "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+    end
+
+    def handshake
+      send_preface
       send_frame(4_u8)
       settings = ack = false
       until settings && ack
@@ -96,14 +100,14 @@ module H2Conformance
     # h2spec also accepts connection closure.
   end
 
-  def with_peer(&)
+  def with_peer(handshake = true, &)
     server = Server.new { |context| context.response.print "success" }
     listener = TCPServer.new("127.0.0.1", 0)
     address = listener.local_address
     spawn { server.handle_client(listener.accept) }
     socket = TCPSocket.new(address.address, address.port)
     peer = Peer.new(socket)
-    peer.handshake
+    peer.handshake if handshake
     yield peer
   ensure
     socket.try &.close
