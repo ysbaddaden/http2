@@ -21,7 +21,7 @@ class HTTP::Client
   # TODO: max_concurrent_streams to configure SETTINGS_MAX_CONCURRENT_STREAMS
   # TODO: max_header_list_size to configure SETTINGS_MAX_HEADER_LIST_SIZE
 
-  enum Protocol
+  enum Protocol : Int8
     # HTTP/1.1
     H1
 
@@ -32,18 +32,19 @@ class HTTP::Client
     H2c
   end
 
+  @oneshot : Bool = false
   @protocol : Protocol = :h2c
   @mutex = Sync::Mutex.new
   @connection : HTTP1::Connection | HTTP2::Connection | Nil
 
-  def self.new(uri : URI, tls : TLSContext = nil, protocol : Protocol = :h2c)
+  def self.new(uri : URI, tls : TLSContext = nil, protocol : Protocol = :h2c, oneshot : Bool = false)
     tls = tls_flag(uri, tls)
     host = validate_host(uri)
-    new(host, uri.port, tls, protocol)
+    new(host, uri.port, tls, protocol, oneshot)
   end
 
-  def self.new(uri : URI, tls : TLSContext = nil, protocol : Protocol = :h2c, &)
-    client = new(uri, tls, protocol)
+  def self.new(uri : URI, tls : TLSContext = nil, protocol : Protocol = :h2c, oneshot : Bool = false, &)
+    client = new(uri, tls, protocol, oneshot)
     begin
       yield client
     ensure
@@ -51,8 +52,8 @@ class HTTP::Client
     end
   end
 
-  def self.new(host : String, port = nil, tls : TLSContext = nil, protocol : Protocol = :h2c, &)
-    client = new(host, port, tls, protocol)
+  def self.new(host : String, port = nil, tls : TLSContext = nil, protocol : Protocol = :h2c, oneshot : Bool = false, &)
+    client = new(host, port, tls, protocol, oneshot)
     begin
       yield client
     ensure
@@ -63,7 +64,7 @@ class HTTP::Client
   # Identical to the original constructor with the addition of the *protocol*
   # argument that can be `h1` for HTTP/1.1, `h2` for HTTP/2 or `h2c` for HTTP/1
   # upgrade to HTTP/2 (no TLS) or HTTP/2 protocol negotiation (TLS).
-  def initialize(host : String, port = nil, tls : TLSContext = nil, @protocol : Protocol = :h2c)
+  def initialize(host : String, port = nil, tls : TLSContext = nil, @protocol : Protocol = :h2c, @oneshot : Bool = false)
     previous_def(host, port, tls)
 
     {% unless flag?(:without_openssl) %}
@@ -73,7 +74,7 @@ class HTTP::Client
     {% end %}
   end
 
-  def initialize(@io : IO, @host = "", @port = 80, @protocol : Protocol = :h1)
+  def initialize(@io : IO, @host = "", @port = 80, @protocol : Protocol = :h1, @oneshot = false)
     @reconnect = false
   end
 
@@ -185,6 +186,7 @@ class HTTP::Client
       # send request
       headers = request.headers
       headers["host"] ||= host_header
+      headers["connection"] ||= "close" if @oneshot
 
       connection.write_request_line(request.method, request.path)
       connection.write_fields(headers)
@@ -331,14 +333,12 @@ class HTTP::Client
   # pre-injecting the `connection` header which is an invalid H2 header.
 
   def self.exec(method : String, url : String | URI, headers : HTTP::Headers? = nil, body : BodyType = nil, tls : TLSContext = nil, protocol : Protocol = :h2c) : HTTP::Client::Response
-    # headers = default_one_shot_headers(headers)
     exec(url, tls, protocol) do |client, path|
       client.exec method, path, headers, body
     end
   end
 
   def self.exec(method, url : String | URI, headers : HTTP::Headers? = nil, body : BodyType = nil, tls : TLSContext = nil, protocol : Protocol = :h2c, &)
-    # headers = default_one_shot_headers(headers)
     exec(url, tls, protocol) do |client, path|
       client.exec(method, path, headers, body) do |response|
         yield response
@@ -368,7 +368,7 @@ class HTTP::Client
     user = uri.user
     password = uri.password
 
-    new(host, port, tls, protocol) do |client|
+    new(host, port, tls, protocol, oneshot: true) do |client|
       if user && password
         client.basic_auth(user, password)
       end
