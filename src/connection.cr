@@ -7,6 +7,7 @@ require "./frame"
 require "./hpack"
 require "./settings"
 require "./streams"
+require "./utils"
 
 module HTTP2
   DEFAULT_SETTINGS = Settings.new(
@@ -328,6 +329,7 @@ module HTTP2
         slice.last?.in?(0x20, 0x09)
     end
 
+    # https://www.rfc-editor.org/info/rfc9113/#section-8.3.1
     private def validate_request_headers(headers : HTTP::Headers) : Nil
       validate_headers(headers, REQUEST_PSEUDO_HEADERS)
 
@@ -345,8 +347,25 @@ module HTTP2
           raise Error.protocol_error("INVALID :path pseudo-header")
         end
       end
+
+      authority = headers[":authority"]?
+      hosts = headers.get?("host")
+      return unless authority && hosts
+
+      scheme = headers[":scheme"]?
+      default_port = Utils.default_port_with_colon(headers[":scheme"]?)
+      normalized_authority = Utils.normalize_authority(authority, default_port)
+
+      hosts.each do |host|
+        normalized_host = Utils.normalize_authority(host, default_port)
+
+        unless Utils.case_insensitive_eq?(normalized_host, normalized_authority)
+          raise Error.protocol_error("Host differs from :authority")
+        end
+      end
     end
 
+    # https://www.rfc-editor.org/info/rfc9113/#section-8.3.2
     private def validate_response_headers(headers : HTTP::Headers) : Nil
       validate_headers(headers, RESPONSE_PSEUDO_HEADERS)
     end
