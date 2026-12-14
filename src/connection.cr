@@ -476,7 +476,7 @@ module HTTP2
 
         case id
         when Settings::Identifier::HEADER_TABLE_SIZE
-          hpack_decoder.max_table_size = value.to_i32
+          hpack_encoder.max_table_size = value > Int32::MAX ? Int32::MAX : value.to_i32!
 
         when Settings::Identifier::INITIAL_WINDOW_SIZE
           raise Error.flow_control_error if value > MAXIMUM_WINDOW_SIZE

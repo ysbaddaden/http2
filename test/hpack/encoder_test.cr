@@ -7,6 +7,23 @@ module HTTP2::HPACK
       @e ||= Encoder.new
     end
 
+    def test_size_updates_evict_entries_and_keep_successive_blocks_synchronized
+      encoder = Encoder.new(indexing: Indexing::ALWAYS)
+      decoder = Decoder.new
+      headers = HTTP::Headers{"x-name" => "value"}
+      assert_equal headers, decoder.decode(encoder.encode(headers))
+      assert_equal 1, encoder.table.size
+
+      encoder.max_table_size = 0
+      encoder.max_table_size = 128
+      block = encoder.encode(headers)
+      assert_equal Bytes[0x20, 0x3f, 0x61], block[0, 3]
+      assert_equal headers, decoder.decode(block)
+      assert_equal encoder.table[0], decoder.table[0]
+      assert_equal Bytes[0xbe], encoder.encode(headers)
+      assert_equal headers, decoder.decode(Bytes[0xbe])
+    end
+
     def test_huffman_code_empty_string
       assert_empty HPACK.huffman_encode("")
     end

@@ -75,7 +75,7 @@ module HTTP2
             value = string
           end
 
-          decoded_common_headers = 0 < index < STATIC_TABLE_SIZE
+          decoded_common_headers = true
           yield name, value
         end
       rescue ex : IndexError
@@ -132,6 +132,7 @@ module HTTP2
       getter table : DynamicTable
       property default_indexing : Indexing
       property default_huffman : Bool
+      @minimum_table_size : Int32 = -1 # -1 means no remembered minimum (avoids a large nilable)
 
       def initialize(indexing = Indexing::NONE, huffman = false, max_table_size = 4096)
         @default_indexing = indexing
@@ -139,10 +140,31 @@ module HTTP2
         @table = DynamicTable.new(max_table_size)
       end
 
+      def max_table_size=(size : Int32)
+        return if size == table.maximum
+        @minimum_table_size = @minimum_table_size < 0 ? size : Math.min(@minimum_table_size, size)
+        table.resize(size)
+      end
+
       def encode(headers : HTTP::Headers, indexing = default_indexing, huffman = default_huffman, @writer = IO::Memory.new)
+        # RFC 9113, Section 4.3.1
+        # The remote may have shrink the table size (and grew it again), we must
+        # report the minimum table truncation for the remote decoder to evict
+        # headers, then we report a new table size to the new maximum if it
+        # changed again.
+        if (minimum = @minimum_table_size) >= 0
+          dynamic_table_size_update(minimum)
+          dynamic_table_size_update(table.maximum) unless minimum == table.maximum
+          @minimum_table_size = -1
+        end
         headers.each { |name, values| encode(name.downcase, values, indexing, huffman) if name.starts_with?(':') }
         headers.each { |name, values| encode(name.downcase, values, indexing, huffman) unless name.starts_with?(':') }
         writer.to_slice
+      end
+
+      # RFC 7541, Section 6.3: Dynamic Table Size Update instruction.
+      private def dynamic_table_size_update(value)
+        integer(value, 5, prefix: 0x20_u8)
       end
 
       def encode(name, values, indexing, huffman)

@@ -7,6 +7,18 @@ module HTTP2::HPACK
       @d ||= Decoder.new
     end
 
+    def test_table_update_must_precede_every_field_representation
+      [Bytes[0x00, 1, 0x78, 1, 0x79], Bytes[0x40, 1, 0x78, 1, 0x79],
+       Bytes[0x10, 1, 0x78, 1, 0x79], Bytes[0xbe]].each do |field|
+        decoder = Decoder.new
+        decoder.decode(Bytes[0x40, 1, 0x78, 1, 0x79])
+        payload = IO::Memory.new
+        payload.write(field)
+        payload.write_byte(0x20)
+        assert_raises(Error) { decoder.decode(payload.to_slice) }
+      end
+    end
+
     # http://tools.ietf.org/html/rfc7541#appendix-C.2.1
     def test_literal_header_with_indexing
       headers = d.decode(slice(0x40, 0x0a, 0x63, 0x75, 0x73, 0x74, 0x6f, 0x6d,
