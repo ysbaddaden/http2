@@ -60,7 +60,7 @@ class H2HeaderSequenceTest < Minitest::Test
       payload[0] = (headers.size + 2).to_u8
       payload[1, headers.size].copy_from(headers)
       peer.send_frame(1_u8, 13_u8, 1_u32, payload)
-      assert_stream_error(peer, 1_u32)
+      assert_connection_error(peer, 1_u32)
     end
   end
 

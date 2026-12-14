@@ -31,4 +31,16 @@ class H2FrameSizeTest < Minitest::Test
       assert_connection_error(peer, 6_u32)
     end
   end
+
+  def test_section_4_2_remote_maximum_does_not_change_receive_limit
+    with_peer do |peer|
+      assert_equal 16384, peer.settings[5_u16]? || 16384
+      # Stall the response so an early NO_ERROR reset cannot precede rejection.
+      peer.send_frame(4_u8, payload: Bytes[0, 5, 0, 0, 128, 0, 0, 4, 0, 0, 0, 0])
+      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.request(end_stream: false, method: "POST")
+      peer.send_frame(0_u8, 1_u8, 1_u32, Bytes.new(16385, 97_u8))
+      assert_stream_error(peer, 6_u32)
+    end
+  end
 end

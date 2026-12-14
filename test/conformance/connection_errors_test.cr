@@ -15,6 +15,7 @@ class H2ConnectionErrorsTest < Minitest::Test
   end
 
   def test_http2_5_4_1_2_goaway_before_close
+    # Section 5.4.1 recommends GOAWAY; this retains upstream strict mode.
     with_peer do |peer|
       peer.send_frame(6_u8, stream: 3_u32, payload: Bytes.new(8))
       assert_equal 0, peer.next_frame(7_u8).stream
