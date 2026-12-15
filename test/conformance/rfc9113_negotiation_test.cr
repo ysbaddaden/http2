@@ -16,7 +16,7 @@ class H2RFC9113NegotiationTest < Minitest::Test
         peer = H2Conformance::Peer.new(socket)
         peer.handshake
         peer.request
-        assert_equal 1, peer.next_frame(1_u8).stream
+        assert_equal 1, peer.next_frame(:HEADERS).stream
       end
     end
   end
@@ -37,7 +37,7 @@ class H2RFC9113NegotiationTest < Minitest::Test
       with_socket(address, nil) do |socket|
         peer = H2Conformance::Peer.new(socket)
         peer.send_preface
-        peer.send_frame(4_u8)
+        peer.send_frame(:SETTINGS)
         # A TLS connection without h2 negotiation must not start HTTP/2.
         first = socket.read_byte
         assert first.nil? || first == 'H'.ord, "Server started HTTP/2 without ALPN"
@@ -114,8 +114,8 @@ class H2RFC9113NegotiationTest < Minitest::Test
         peer = H2Conformance::Peer.new(socket)
         peer.handshake
         peer.request
-        assert_equal 1, peer.next_frame(1_u8).stream
-        assert_equal "success", String.new(peer.next_frame(0_u8).payload)
+        assert_equal 1, peer.next_frame(:HEADERS).stream
+        assert_equal "success", String.new(peer.next_frame(:DATA).payload)
       end
     end
   end
