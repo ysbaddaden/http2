@@ -8,32 +8,32 @@ class H2GenericFramesTest < Minitest::Test
   def test_generic_3_1_1_data
     with_peer do |peer|
       peer.request(end_stream: false, method: "POST")
-      peer.send_frame(0_u8, 1_u8, 1_u32, "test".to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:DATA, :END_STREAM, 1, "test".to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
   def test_generic_3_1_2_multiple_data
     with_peer do |peer|
       peer.request(end_stream: false, method: "POST")
-      peer.send_frame(0_u8, 0_u8, 1_u32, "test".to_slice)
-      peer.send_frame(0_u8, 1_u8, 1_u32, "test".to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:DATA, :None, 1, "test".to_slice)
+      peer.send_frame(:DATA, :END_STREAM, 1, "test".to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
   def test_generic_3_1_3_padded_data
     with_peer do |peer|
       peer.request(end_stream: false, method: "POST")
-      peer.send_frame(0_u8, 9_u8, 1_u32, Bytes[5, 116, 101, 115, 116, 0, 0, 0, 0, 0])
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:DATA, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::PADDED), 1, Bytes[5, 116, 101, 115, 116, 0, 0, 0, 0, 0])
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
   def test_generic_3_2_1_headers
     with_peer do |peer|
       peer.request
-      assert_equal 1, peer.next_frame(1_u8).stream
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -43,8 +43,8 @@ class H2GenericFramesTest < Minitest::Test
       payload.write_byte(8_u8)
       payload.write(peer.request_headers)
       payload.write(Bytes.new(8))
-      peer.send_frame(1_u8, 13_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS | HTTP2::Frame::Flags::PADDED), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -53,15 +53,15 @@ class H2GenericFramesTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(Bytes[0, 0, 0, 0, 255])
       payload.write(peer.request_headers)
-      peer.send_frame(1_u8, 0x25_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS | HTTP2::Frame::Flags::PRIORITY), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
   def test_generic_4_2_head
     with_peer do |peer|
       peer.request(method: "HEAD")
-      assert_equal 1, peer.next_frame(1_u8).stream
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -69,11 +69,11 @@ class H2GenericFramesTest < Minitest::Test
     with_peer do |peer|
       headers = HTTP::Headers{":method" => "POST", ":scheme" => "http", ":authority" => "localhost", ":path" => "/", "trailer" => "x-test"}
       payload = HTTP2::HPACK::Encoder.new(huffman: false).encode(headers)
-      peer.send_frame(1_u8, 4_u8, 1_u32, payload)
-      peer.send_frame(0_u8, 0_u8, 1_u32, "test".to_slice)
+      peer.send_frame(:HEADERS, :END_HEADERS, 1, payload)
+      peer.send_frame(:DATA, :None, 1, "test".to_slice)
       trailers = HTTP2::HPACK::Encoder.new(huffman: false).encode(HTTP::Headers{"x-test" => "ok"})
-      peer.send_frame(1_u8, 5_u8, 1_u32, trailers)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, trailers)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -87,33 +87,33 @@ class H2GenericFramesTest < Minitest::Test
 
   def test_generic_3_9_1_connection_window_update
     with_peer do |peer|
-      peer.send_frame(8_u8, payload: Bytes[0, 0, 0, 1])
-      peer.send_frame(6_u8, payload: Bytes.new(8))
-      frame = peer.next_frame(6_u8)
+      peer.send_frame(:WINDOW_UPDATE, payload: Bytes[0, 0, 0, 1])
+      peer.send_frame(:PING, payload: Bytes.new(HTTP2::PING_FRAME_SIZE))
+      frame = peer.next_frame(:PING)
       assert_equal 1, frame.flags
-      assert_equal Bytes.new(8), frame.payload
+      assert_equal Bytes.new(HTTP2::PING_FRAME_SIZE), frame.payload
     end
   end
 
   def test_generic_3_9_2_stream_window_update
     with_peer do |peer|
       peer.request
-      peer.send_frame(8_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 1])
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:WINDOW_UPDATE, stream: 1, payload: Bytes[0, 0, 0, 1])
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
   private def assert_fragmented_headers(multiple)
     with_peer do |peer|
       payload = peer.request_headers
-      peer.send_frame(1_u8, 1_u8, 1_u32, payload[0, 5])
+      peer.send_frame(:HEADERS, :END_STREAM, 1, payload[0, 5])
       if multiple
-        peer.send_frame(9_u8, 0_u8, 1_u32, payload[5, 5])
-        peer.send_frame(9_u8, 4_u8, 1_u32, payload[10..])
+        peer.send_frame(:CONTINUATION, :None, 1, payload[5, 5])
+        peer.send_frame(:CONTINUATION, :END_HEADERS, 1, payload[10..])
       else
-        peer.send_frame(9_u8, 4_u8, 1_u32, payload[5..])
+        peer.send_frame(:CONTINUATION, :END_HEADERS, 1, payload[5..])
       end
-      assert_equal 1, peer.next_frame(1_u8).stream
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 end

@@ -10,16 +10,16 @@ module H2Conformance
   end
 
   class Peer
-    record Frame, type : UInt8, flags : UInt8, stream : UInt32, payload : Bytes
+    record Frame, type : HTTP2::Frame::Type, flags : UInt8, stream : UInt32, payload : Bytes
 
-    getter settings = {} of UInt16 => UInt32
+    getter settings = {} of HTTP2::Settings::Identifier => UInt32
 
     def initialize(@io : IO)
     end
 
-    def send_frame(type : UInt8, flags = 0_u8, stream = 0_u32, payload = Bytes.empty)
-      @io.write_bytes((payload.size.to_u32 << 8) | type, IO::ByteFormat::BigEndian)
-      @io.write_byte(flags)
+    def send_frame(type : HTTP2::Frame::Type, flags : HTTP2::Frame::Flags = :none, stream : UInt32 = 0, payload = Bytes.empty)
+      @io.write_bytes((payload.size.to_u32 << 8) | type.to_u8, IO::ByteFormat::BigEndian)
+      @io.write_byte(flags.to_u8)
       @io.write_bytes(stream, IO::ByteFormat::BigEndian)
       @io.write(payload)
       @io.flush
@@ -31,16 +31,23 @@ module H2Conformance
       stream = @io.read_bytes(UInt32, IO::ByteFormat::BigEndian)
       payload = Bytes.new((header >> 8).to_i)
       @io.read_fully(payload)
-      Frame.new((header & 255).to_u8, flags, stream, payload)
+      Frame.new(HTTP2::Frame::Type.new((header & 255).to_i), flags, stream, payload)
     end
 
     def request_headers(method = "GET")
-      headers = HTTP::Headers{":method" => method, ":scheme" => "http", ":authority" => "localhost", ":path" => "/"}
+      headers = HTTP::Headers{
+        ":method"    => method,
+        ":scheme"    => "http",
+        ":authority" => "localhost",
+        ":path"      => "/",
+      }
       HTTP2::HPACK::Encoder.new(huffman: false).encode(headers)
     end
 
     def request(end_stream = true, method = "GET")
-      send_frame(1_u8, end_stream ? 5_u8 : 4_u8, 1_u32, request_headers(method))
+      flags = HTTP2::Frame::Flags::END_HEADERS
+      flags |= HTTP2::Frame::Flags::END_STREAM if end_stream
+      send_frame(:HEADERS, flags, 1, request_headers(method))
     end
 
     def send_raw(bytes)
@@ -49,31 +56,35 @@ module H2Conformance
     end
 
     def send_preface
-      @io << "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+      @io << HTTP2::CLIENT_PREFACE
     end
 
     def handshake
       send_preface
-      send_frame(4_u8)
+      send_frame(:SETTINGS)
       settings = ack = false
+
       until settings && ack
         frame = read_frame
-        raise "Expected SETTINGS during handshake" unless frame.type == 4
+        raise "Expected SETTINGS during handshake" unless frame.type == HTTP2::Frame::Type::SETTINGS
+
         if frame.flags & 1 == 0
           settings = true
           payload = IO::Memory.new(frame.payload)
+
           (frame.payload.size // 6).times do
-            id = payload.read_bytes(UInt16, IO::ByteFormat::BigEndian)
+            id = HTTP2::Settings::Identifier.new(payload.read_bytes(UInt16, IO::ByteFormat::BigEndian))
             @settings[id] = payload.read_bytes(UInt32, IO::ByteFormat::BigEndian)
           end
-          send_frame(4_u8, 1_u8)
+
+          send_frame(:SETTINGS, HTTP2::Frame::Flags.new(1))
         else
           ack = true
         end
       end
     end
 
-    def next_frame(type : UInt8)
+    def next_frame(type : HTTP2::Frame::Type)
       deadline = Time.instant + 2.seconds
       loop do
         raise "Timed out waiting for frame #{type}" if Time.instant >= deadline
@@ -83,12 +94,13 @@ module H2Conformance
     end
   end
 
-  def assert_connection_error(peer, *codes)
+  def assert_connection_error(peer, *codes : HTTP2::Error::Code)
     loop do
       frame = peer.read_frame
-      next unless frame.type == 7
+      next unless frame.type == HTTP2::Frame::Type::GOAWAY
+
       assert frame.payload.size >= 8
-      code = IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[4, 4])
+      code = HTTP2::Error::Code.new(IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[4, 4]))
       assert codes.includes?(code), "Unexpected GOAWAY error #{code}, expected #{codes}"
       return
     end
@@ -96,14 +108,15 @@ module H2Conformance
     # h2spec also accepts connection closure.
   end
 
-  def assert_stream_error(peer, *codes)
+  def assert_stream_error(peer, *codes : HTTP2::Error::Code)
     loop do
       frame = peer.read_frame
-      next unless frame.type == 3 || frame.type == 7
-      offset = frame.type == 7 ? 4 : 0
+      next unless frame.type == HTTP2::Frame::Type::RST_STREAM || frame.type == HTTP2::Frame::Type::GOAWAY
+
+      offset = frame.type == HTTP2::Frame::Type::GOAWAY ? 4 : 0
       assert frame.payload.size >= offset + 4
-      assert_equal 1, frame.stream if frame.type == 3
-      code = IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[offset, 4])
+      assert_equal 1, frame.stream if frame.type == HTTP2::Frame::Type::RST_STREAM
+      code = HTTP2::Error::Code.new(IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[offset, 4]))
       assert codes.includes?(code), "Unexpected error #{code}, expected #{codes}"
       return
     end
@@ -123,10 +136,11 @@ module H2Conformance
       server_tls.alpn_protocol = "h2"
     end
 
-    spawn do
+    spawn(name: "test-server") do
       accepted = listener.accept
       accepted.read_timeout = 2.seconds
       accepted.write_timeout = 2.seconds
+
       if server_tls
         server.handle_client(OpenSSL::SSL::Socket::Server.new(accepted, server_tls, sync_close: true))
       else

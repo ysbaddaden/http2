@@ -7,8 +7,8 @@ class H2CompressionTest < Minitest::Test
 
   def test_http2_4_3_1_truncated_literal
     with_peer do |peer|
-      peer.send_frame(1_u8, 5_u8, 1_u32, Bytes[0x40])
-      assert_connection_error(peer, 9_u32)
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, Bytes[0x40])
+      assert_connection_error(peer, :COMPRESSION_ERROR)
     end
   end
 
@@ -45,8 +45,8 @@ class H2CompressionTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(Bytes[0x3f, 0xe2, 0x1f]) # 4097, above the default table limit.
       payload.write(peer.request_headers)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_connection_error(peer, 9_u32)
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_connection_error(peer, :COMPRESSION_ERROR)
     end
   end
 
@@ -55,8 +55,8 @@ class H2CompressionTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(bytes)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_connection_error(peer, 9_u32)
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_connection_error(peer, :COMPRESSION_ERROR)
     end
   end
 end

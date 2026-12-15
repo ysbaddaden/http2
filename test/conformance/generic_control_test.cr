@@ -28,19 +28,19 @@ class H2GenericControlTest < Minitest::Test
   def test_generic_3_4_1_reset
     with_peer do |peer|
       peer.request(end_stream: false)
-      peer.send_frame(3_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 8])
+      peer.send_frame(:RST_STREAM, stream: 1, payload: Bytes[0, 0, 0, 8])
       assert_ping_or_close(peer)
     end
   end
 
   def test_generic_3_5_1_settings
     with_peer do |peer|
-      peer.send_frame(4_u8, payload: Bytes[
+      peer.send_frame(:SETTINGS, payload: Bytes[
         0, 1, 0, 0, 16, 0, 0, 2, 0, 0, 0, 1,
         0, 3, 0, 0, 0, 100, 0, 4, 0, 0, 255, 255,
         0, 5, 0, 0, 64, 0, 0, 6, 0, 0, 0, 100,
       ])
-      frame = peer.next_frame(4_u8)
+      frame = peer.next_frame(:SETTINGS)
       assert_equal 1, frame.flags
       assert frame.payload.empty?
     end
@@ -51,23 +51,23 @@ class H2GenericControlTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(Bytes.new(8))
       payload << "h2spec"
-      peer.send_frame(7_u8, payload: payload.to_slice)
+      peer.send_frame(:GOAWAY, payload: payload.to_slice)
       assert_ping_or_close(peer)
     end
   end
 
   private def assert_priority(stream, payload)
     with_peer do |peer|
-      peer.send_frame(2_u8, stream: stream, payload: payload)
+      peer.send_frame(:PRIORITY, stream: stream, payload: payload)
       peer.request
-      assert_equal 1, peer.next_frame(1_u8).stream
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
   private def assert_ping_or_close(peer)
     data = "h2spec\0\0".to_slice
-    peer.send_frame(6_u8, payload: data)
-    frame = peer.next_frame(6_u8)
+    peer.send_frame(:PING, payload: data)
+    frame = peer.next_frame(:PING)
     assert_equal 1, frame.flags
     assert_equal data, frame.payload
   rescue IO::EOFError

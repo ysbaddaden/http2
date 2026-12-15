@@ -7,7 +7,7 @@ class H2GenericStreamsTest < Minitest::Test
 
   def test_generic_2_1_idle_priority
     with_peer do |peer|
-      peer.send_frame(2_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 0, 255])
+      peer.send_frame(:PRIORITY, stream: 1, payload: Bytes[0, 0, 0, 0, 255])
       assert_ping(peer)
     end
   end
@@ -23,7 +23,7 @@ class H2GenericStreamsTest < Minitest::Test
   def test_generic_2_4_half_closed_reset
     with_peer do |peer|
       peer.request
-      peer.send_frame(3_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 8])
+      peer.send_frame(:RST_STREAM, stream: 1, payload: Bytes[0, 0, 0, 8])
       begin
         assert_ping(peer)
       rescue IO::EOFError
@@ -37,30 +37,30 @@ class H2GenericStreamsTest < Minitest::Test
       peer.request
       loop do
         frame = peer.read_frame
-        break if frame.stream == 1 && (frame.type == 0 || frame.type == 1) && frame.flags & 1 != 0
+        break if frame.stream == 1 && (frame.type == HTTP2::Frame::Type::DATA || frame.type == HTTP2::Frame::Type::HEADERS) && frame.flags & HTTP2::Frame::Flags::END_STREAM.value != 0
       end
-      peer.send_frame(2_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 0, 255])
+      peer.send_frame(:PRIORITY, stream: 1, payload: Bytes[0, 0, 0, 0, 255])
       assert_ping(peer)
     end
   end
 
   private def assert_half_closed_update(priority)
     with_peer do |peer|
-      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 0])
-      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.send_frame(:SETTINGS, payload: Bytes[0, 4, 0, 0, 0, 0])
+      assert_equal 1, peer.next_frame(:SETTINGS).flags
       peer.request
       if priority
-        peer.send_frame(2_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 0, 255])
+        peer.send_frame(:PRIORITY, stream: 1, payload: Bytes[0, 0, 0, 0, 255])
       end
-      peer.send_frame(8_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 1])
-      assert_equal 1, peer.next_frame(0_u8).stream
+      peer.send_frame(:WINDOW_UPDATE, stream: 1, payload: Bytes[0, 0, 0, 1])
+      assert_equal 1, peer.next_frame(:DATA).stream
     end
   end
 
   private def assert_ping(peer)
-    peer.send_frame(6_u8, payload: Bytes.new(8))
-    frame = peer.next_frame(6_u8)
+    peer.send_frame(:PING, payload: Bytes.new(HTTP2::PING_FRAME_SIZE))
+    frame = peer.next_frame(:PING)
     assert_equal 1, frame.flags
-    assert_equal Bytes.new(8), frame.payload
+    assert_equal Bytes.new(HTTP2::PING_FRAME_SIZE), frame.payload
   end
 end

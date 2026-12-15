@@ -7,60 +7,60 @@ class H2ControlFramesTest < Minitest::Test
 
   def test_http2_6_3_1_zero_stream
     with_peer do |peer|
-      peer.send_frame(2_u8, stream: 0_u32, payload: Bytes[0, 0, 0, 0, 255])
-      assert_connection_error(peer, 1_u32)
+      peer.send_frame(:PRIORITY, stream: 0, payload: Bytes[0, 0, 0, 0, 255])
+      assert_connection_error(peer, :PROTOCOL_ERROR)
     end
   end
 
   def test_http2_6_3_2_invalid_length
     with_peer do |peer|
       peer.request(end_stream: false)
-      peer.send_frame(2_u8, stream: 1_u32, payload: Bytes[128, 0, 0, 1])
-      assert_stream_error(peer, 6_u32)
+      peer.send_frame(:PRIORITY, stream: 1, payload: Bytes[128, 0, 0, 1])
+      assert_stream_error(peer, :FRAME_SIZE_ERROR)
     end
   end
 
   def test_http2_6_4_1_zero_stream
     with_peer do |peer|
-      peer.send_frame(3_u8, stream: 0_u32, payload: Bytes[0, 0, 0, 8])
-      assert_connection_error(peer, 1_u32)
+      peer.send_frame(:RST_STREAM, stream: 0, payload: Bytes[0, 0, 0, 8])
+      assert_connection_error(peer, :PROTOCOL_ERROR)
     end
   end
 
   def test_http2_6_4_2_idle_stream
     with_peer do |peer|
-      peer.send_frame(3_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 8])
-      assert_connection_error(peer, 1_u32)
+      peer.send_frame(:RST_STREAM, stream: 1, payload: Bytes[0, 0, 0, 8])
+      assert_connection_error(peer, :PROTOCOL_ERROR)
     end
   end
 
   def test_http2_6_4_3_invalid_length
     with_peer do |peer|
       peer.request(end_stream: false)
-      peer.send_frame(3_u8, stream: 1_u32, payload: Bytes[0, 0, 0])
-      assert_connection_error(peer, 6_u32)
+      peer.send_frame(:RST_STREAM, stream: 1, payload: Bytes[0, 0, 0])
+      assert_connection_error(peer, :FRAME_SIZE_ERROR)
     end
   end
 
   def test_http2_6_9_1_zero_increment
     with_peer do |peer|
-      peer.send_frame(8_u8, stream: 0_u32, payload: Bytes[0, 0, 0, 0])
-      assert_connection_error(peer, 1_u32)
+      peer.send_frame(:WINDOW_UPDATE, stream: 0, payload: Bytes[0, 0, 0, 0])
+      assert_connection_error(peer, :PROTOCOL_ERROR)
     end
   end
 
   def test_http2_6_9_2_zero_stream_increment
     with_peer do |peer|
       peer.request(end_stream: false)
-      peer.send_frame(8_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 0])
-      assert_stream_error(peer, 1_u32)
+      peer.send_frame(:WINDOW_UPDATE, stream: 1, payload: Bytes[0, 0, 0, 0])
+      assert_stream_error(peer, :PROTOCOL_ERROR)
     end
   end
 
   def test_http2_6_9_3_invalid_length
     with_peer do |peer|
-      peer.send_frame(8_u8, stream: 0_u32, payload: Bytes[0, 0, 1])
-      assert_connection_error(peer, 6_u32)
+      peer.send_frame(:WINDOW_UPDATE, stream: 0, payload: Bytes[0, 0, 1])
+      assert_connection_error(peer, :FRAME_SIZE_ERROR)
     end
   end
 end

@@ -15,30 +15,34 @@ class H2FlowControlTest < Minitest::Test
 
   def test_http2_6_9_1_2_connection_overflow
     with_peer do |peer|
-      2.times { peer.send_frame(8_u8, payload: Bytes[127, 255, 255, 255]) }
-      frame = peer.next_frame(7_u8)
+      2.times do
+        peer.send_frame(:WINDOW_UPDATE, payload: Bytes[127, 255, 255, 255])
+      end
+      frame = peer.next_frame(:GOAWAY)
       assert frame.payload.size >= 8
-      assert_equal 3, IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[4, 4])
+      assert_equal HTTP2::Error::Code::FLOW_CONTROL_ERROR.value, IO::ByteFormat::BigEndian.decode(UInt32, frame.payload[4, 4])
     end
   end
 
   def test_http2_6_9_1_3_stream_overflow
     with_peer do |peer|
       peer.request(end_stream: false)
-      2.times { peer.send_frame(8_u8, stream: 1_u32, payload: Bytes[127, 255, 255, 255]) }
-      frame = peer.next_frame(3_u8)
+      2.times do
+        peer.send_frame(:WINDOW_UPDATE, stream: 1, payload: Bytes[127, 255, 255, 255])
+      end
+      frame = peer.next_frame(:RST_STREAM)
       assert_equal 1, frame.stream
-      assert_equal 3, IO::ByteFormat::BigEndian.decode(UInt32, frame.payload)
+      assert_equal HTTP2::Error::Code::FLOW_CONTROL_ERROR.value, IO::ByteFormat::BigEndian.decode(UInt32, frame.payload)
     end
   end
 
   def test_http2_6_9_2_1_window_change_after_headers
     with_peer do |peer|
-      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 0])
-      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.send_frame(:SETTINGS, payload: Bytes[0, 4, 0, 0, 0, 0])
+      assert_equal 1, peer.next_frame(:SETTINGS).flags
       peer.request
-      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 1])
-      frame = peer.next_frame(0_u8)
+      peer.send_frame(:SETTINGS, payload: Bytes[0, 4, 0, 0, 0, 1])
+      frame = peer.next_frame(:DATA)
       assert_equal 1, frame.stream
       assert_equal 1, frame.payload.size
     end
@@ -46,14 +50,14 @@ class H2FlowControlTest < Minitest::Test
 
   def test_http2_6_9_2_2_negative_window
     with_peer do |peer|
-      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 3])
-      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.send_frame(:SETTINGS, payload: Bytes[0, 4, 0, 0, 0, 3])
+      assert_equal 1, peer.next_frame(:SETTINGS).flags
       peer.request
-      assert_equal 3, peer.next_frame(0_u8).payload.size
-      peer.send_frame(4_u8, payload: Bytes[0, 4, 0, 0, 0, 2])
-      assert_equal 1, peer.next_frame(4_u8).flags
-      peer.send_frame(8_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 2])
-      frame = peer.next_frame(0_u8)
+      assert_equal 3, peer.next_frame(:DATA).payload.size
+      peer.send_frame(:SETTINGS, payload: Bytes[0, 4, 0, 0, 0, 2])
+      assert_equal 1, peer.next_frame(:SETTINGS).flags
+      peer.send_frame(:WINDOW_UPDATE, stream: 1, payload: Bytes[0, 0, 0, 2])
+      frame = peer.next_frame(:DATA)
       assert_equal 1, frame.stream
       assert_equal 1, frame.payload.size
     end
@@ -61,10 +65,10 @@ class H2FlowControlTest < Minitest::Test
 
   private def assert_small_window(settings)
     with_peer do |peer|
-      peer.send_frame(4_u8, payload: settings)
-      assert_equal 1, peer.next_frame(4_u8).flags
+      peer.send_frame(:SETTINGS, payload: settings)
+      assert_equal 1, peer.next_frame(:SETTINGS).flags
       peer.request
-      frame = peer.next_frame(0_u8)
+      frame = peer.next_frame(:DATA)
       assert_equal 1, frame.stream
       assert_equal 1, frame.payload.size
     end

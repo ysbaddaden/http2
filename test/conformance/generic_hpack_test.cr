@@ -12,8 +12,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -24,8 +24,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -36,8 +36,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -48,8 +48,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -60,8 +60,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -72,8 +72,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -84,8 +84,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -96,8 +96,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -108,8 +108,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -120,8 +120,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -132,8 +132,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -144,8 +144,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -156,8 +156,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(peer.request_headers)
       payload.write(representation)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -168,8 +168,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(representation)
       payload.write(peer.request_headers)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 
@@ -180,8 +180,8 @@ class H2GenericHPACKTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(representation)
       payload.write(peer.request_headers)
-      peer.send_frame(1_u8, 5_u8, 1_u32, payload.to_slice)
-      assert_equal 1, peer.next_frame(1_u8).stream
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, payload.to_slice)
+      assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
 end

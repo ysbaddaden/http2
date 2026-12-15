@@ -11,15 +11,15 @@ class H2PriorityTest < Minitest::Test
       payload = IO::Memory.new
       payload.write(Bytes[0, 0, 0, 1, 255])
       payload.write(peer.request_headers)
-      peer.send_frame(1_u8, 0x25_u8, 1_u32, payload.to_slice)
-      assert_stream_error(peer, 1_u32)
+      peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS | HTTP2::Frame::Flags::PRIORITY), 1, payload.to_slice)
+      assert_stream_error(peer, :PROTOCOL_ERROR)
     end
   end
 
   def test_http2_5_3_1_2_priority_depends_on_self
     with_peer do |peer|
-      peer.send_frame(2_u8, stream: 1_u32, payload: Bytes[0, 0, 0, 1, 255])
-      assert_stream_error(peer, 1_u32)
+      peer.send_frame(:PRIORITY, stream: 1, payload: Bytes[0, 0, 0, 1, 255])
+      assert_stream_error(peer, :PROTOCOL_ERROR)
     end
   end
 end
