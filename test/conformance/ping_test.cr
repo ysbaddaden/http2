@@ -14,7 +14,7 @@ class H2PingTest < Minitest::Test
 
   def test_http2_6_7_2_ack_is_not_answered
     with_peer do |peer|
-      peer.send_frame(:PING, HTTP2::Frame::Flags.new(1), payload: "invalid\0".to_slice)
+      peer.send_frame(:PING, :END_STREAM, payload: "invalid\0".to_slice)
       peer.send_frame(:PING, payload: "h2spec\0\0".to_slice)
       assert_equal "h2spec\0\0".to_slice, peer.next_frame(:PING).payload
     end

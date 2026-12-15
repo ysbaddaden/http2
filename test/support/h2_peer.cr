@@ -77,7 +77,7 @@ module H2Conformance
             @settings[id] = payload.read_bytes(UInt32, IO::ByteFormat::BigEndian)
           end
 
-          send_frame(:SETTINGS, HTTP2::Frame::Flags.new(1))
+          send_frame(:SETTINGS, :END_STREAM)
         else
           ack = true
         end

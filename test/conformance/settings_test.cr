@@ -7,7 +7,7 @@ class H2SettingsTest < Minitest::Test
 
   def test_http2_6_5_1_ack_payload
     with_peer do |peer|
-      peer.send_frame(:SETTINGS, HTTP2::Frame::Flags.new(1), 0, Bytes[0])
+      peer.send_frame(:SETTINGS, :END_STREAM, 0, Bytes[0])
       assert_connection_error(peer, :FRAME_SIZE_ERROR)
     end
   end
