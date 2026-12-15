@@ -26,11 +26,4 @@ class H2FrameFormatTest < Minitest::Test
       assert_ping_ack(peer)
     end
   end
-
-  private def assert_ping_ack(peer)
-    frame = peer.next_frame(:PING)
-    assert_equal 1, frame.flags
-    assert_equal 0, frame.stream
-    assert_equal Bytes.new(HTTP2::PING_FRAME_SIZE), frame.payload
-  end
 end

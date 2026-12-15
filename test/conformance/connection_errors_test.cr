@@ -53,17 +53,4 @@ class H2ConnectionErrorsTest < Minitest::Test
       assert_connection_error(peer, :PROTOCOL_ERROR)
     end
   end
-
-  private def assert_ping_or_close(peer, data)
-    peer.send_frame(:PING, payload: data)
-    loop do
-      frame = peer.read_frame
-      next unless frame.type == HTTP2::Frame::Type::PING
-      assert_equal 1, frame.flags
-      assert_equal data, frame.payload
-      return
-    end
-  rescue IO::EOFError
-    # Upstream accepts either PING acknowledgement or connection closure.
-  end
 end

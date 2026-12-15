@@ -190,20 +190,4 @@ class H2RequestHeadersTest < Minitest::Test
       assert_stream_error(peer, :PROTOCOL_ERROR)
     end
   end
-
-  # Forge a HPACK payload, deliberately allowing malformed headers.
-  private def literal_headers(fields)
-    IO::Memory.new.tap do |io|
-      fields.each do |name, value|
-        # Short literals preserve case, order, and duplicates on the wire.
-        raise "Literal too long" unless name.bytesize < 127 && value.bytesize < 127
-
-        io.write_byte(0_u8)
-        io.write_byte(name.bytesize.to_u8)
-        io << name
-        io.write_byte(value.bytesize.to_u8)
-        io << value
-      end
-    end.to_slice
-  end
 end

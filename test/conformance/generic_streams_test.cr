@@ -24,21 +24,14 @@ class H2GenericStreamsTest < Minitest::Test
     with_peer do |peer|
       peer.request
       peer.send_frame(:RST_STREAM, stream: 1, payload: Bytes[0, 0, 0, 8])
-      begin
-        assert_ping(peer)
-      rescue IO::EOFError
-        # Upstream accepts either PING acknowledgement or connection closure.
-      end
+      assert_ping_or_close(peer, Bytes.new(HTTP2::PING_FRAME_SIZE))
     end
   end
 
   def test_generic_2_5_closed_priority
     with_peer do |peer|
       peer.request
-      loop do
-        frame = peer.read_frame
-        break if frame.stream == 1 && (frame.type == HTTP2::Frame::Type::DATA || frame.type == HTTP2::Frame::Type::HEADERS) && frame.flags & HTTP2::Frame::Flags::END_STREAM.value != 0
-      end
+      peer.wait_stream_end
       peer.send_frame(:PRIORITY, stream: 1, payload: Bytes[0, 0, 0, 0, 255])
       assert_ping(peer)
     end
@@ -55,12 +48,5 @@ class H2GenericStreamsTest < Minitest::Test
       peer.send_frame(:WINDOW_UPDATE, stream: 1, payload: Bytes[0, 0, 0, 1])
       assert_equal 1, peer.next_frame(:DATA).stream
     end
-  end
-
-  private def assert_ping(peer)
-    peer.send_frame(:PING, payload: Bytes.new(HTTP2::PING_FRAME_SIZE))
-    frame = peer.next_frame(:PING)
-    assert_equal 1, frame.flags
-    assert_equal Bytes.new(HTTP2::PING_FRAME_SIZE), frame.payload
   end
 end

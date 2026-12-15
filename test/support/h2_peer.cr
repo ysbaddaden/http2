@@ -84,6 +84,13 @@ module H2Conformance
       end
     end
 
+    def wait_stream_end(stream : UInt32 = 1)
+      loop do
+        frame = read_frame
+        return if frame.stream == stream && (frame.type == HTTP2::Frame::Type::DATA || frame.type == HTTP2::Frame::Type::HEADERS) && frame.flags & HTTP2::Frame::Flags::END_STREAM.value != 0
+      end
+    end
+
     def next_frame(type : HTTP2::Frame::Type)
       deadline = Time.instant + 2.seconds
       loop do
@@ -92,6 +99,40 @@ module H2Conformance
         return frame if frame.type == type
       end
     end
+  end
+
+  # Forge a HPACK payload, deliberately allowing malformed headers.
+  private def literal_headers(fields)
+    IO::Memory.new.tap do |io|
+      fields.each do |name, value|
+        # Short literals preserve case, order, and duplicates on the wire.
+        raise "Literal too long" unless name.bytesize < 127 && value.bytesize < 127
+
+        io.write_byte(0_u8)
+        io.write_byte(name.bytesize.to_u8)
+        io << name
+        io.write_byte(value.bytesize.to_u8)
+        io << value
+      end
+    end.to_slice
+  end
+
+  private def assert_ping_ack(peer, data = Bytes.new(HTTP2::PING_FRAME_SIZE))
+    frame = peer.next_frame(:PING)
+    assert_equal 1, frame.flags
+    assert_equal 0, frame.stream
+    assert_equal data, frame.payload
+  end
+
+  private def assert_ping(peer, data = Bytes.new(HTTP2::PING_FRAME_SIZE))
+    peer.send_frame(:PING, payload: data)
+    assert_ping_ack(peer, data)
+  end
+
+  private def assert_ping_or_close(peer, data = "h2spec\0\0".to_slice)
+    assert_ping(peer, data)
+  rescue IO::EOFError
+    # Upstream accepts either PING acknowledgement or connection closure.
   end
 
   def assert_connection_error(peer, *codes : HTTP2::Error::Code)

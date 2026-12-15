@@ -78,10 +78,7 @@ class H2StreamStatesTest < Minitest::Test
   def test_http2_5_1_11_closed_0
     with_peer do |peer|
       peer.request
-      loop do
-        frame = peer.read_frame
-        break if frame.stream == 1 && (frame.type == HTTP2::Frame::Type::DATA || frame.type == HTTP2::Frame::Type::HEADERS) && frame.flags & HTTP2::Frame::Flags::END_STREAM.value != 0
-      end
+      peer.wait_stream_end
       peer.send_frame(:DATA, :END_STREAM, 1, "test".to_slice)
       assert_closed_stream_handling(peer, stream_error: true)
     end
@@ -90,10 +87,7 @@ class H2StreamStatesTest < Minitest::Test
   def test_http2_5_1_12_closed_1
     with_peer do |peer|
       peer.request
-      loop do
-        frame = peer.read_frame
-        break if frame.stream == 1 && (frame.type == HTTP2::Frame::Type::DATA || frame.type == HTTP2::Frame::Type::HEADERS) && frame.flags & HTTP2::Frame::Flags::END_STREAM.value != 0
-      end
+      peer.wait_stream_end
       peer.send_frame(:HEADERS, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, peer.request_headers)
       assert_closed_stream_handling(peer)
     end
@@ -102,10 +96,7 @@ class H2StreamStatesTest < Minitest::Test
   def test_http2_5_1_13_closed_9
     with_peer do |peer|
       peer.request
-      loop do
-        frame = peer.read_frame
-        break if frame.stream == 1 && (frame.type == HTTP2::Frame::Type::DATA || frame.type == HTTP2::Frame::Type::HEADERS) && frame.flags & HTTP2::Frame::Flags::END_STREAM.value != 0
-      end
+      peer.wait_stream_end
       peer.send_frame(:CONTINUATION, (HTTP2::Frame::Flags::END_STREAM | HTTP2::Frame::Flags::END_HEADERS), 1, peer.request_headers)
       assert_connection_error(peer, :STREAM_CLOSED, :PROTOCOL_ERROR)
     end

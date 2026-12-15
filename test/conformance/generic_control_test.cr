@@ -63,14 +63,4 @@ class H2GenericControlTest < Minitest::Test
       assert_equal 1, peer.next_frame(:HEADERS).stream
     end
   end
-
-  private def assert_ping_or_close(peer)
-    data = "h2spec\0\0".to_slice
-    peer.send_frame(:PING, payload: data)
-    frame = peer.next_frame(:PING)
-    assert_equal 1, frame.flags
-    assert_equal data, frame.payload
-  rescue IO::EOFError
-    # Upstream accepts either PING acknowledgement or connection closure.
-  end
 end
