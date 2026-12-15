@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 # Ported from h2spec http2/6.9.1 and 6.5.3/1; see LICENSE.h2spec.
 class H2FlowControlTest < Minitest::Test

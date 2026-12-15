@@ -1,6 +1,5 @@
 require "io/stapled"
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 class H2RFC9113CompressionTest < Minitest::Test
   include H2Conformance

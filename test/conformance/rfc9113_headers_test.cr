@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 class H2RFC9113HeadersTest < Minitest::Test
   include H2Conformance

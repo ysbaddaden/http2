@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 # Ported from h2spec generic/3.3, 3.4, 3.5, and 3.8; see LICENSE.h2spec.
 class H2GenericControlTest < Minitest::Test

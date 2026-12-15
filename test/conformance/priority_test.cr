@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 # Legacy RFC 7540 semantics, deprecated by RFC 9113 section 5.3.2.
 # Ported from h2spec http2/5.3.1; see LICENSE.h2spec.

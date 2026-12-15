@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 # Ported from h2spec http2/5.4.1, 6.8, 7, and 8.2; see LICENSE.h2spec.
 class H2ConnectionErrorsTest < Minitest::Test

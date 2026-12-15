@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 # Ported from h2spec http2/6.7; see LICENSE.h2spec.
 class H2PingTest < Minitest::Test

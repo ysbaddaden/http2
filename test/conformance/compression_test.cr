@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 # Ported from h2spec http2/4.3/1 and hpack; see LICENSE.h2spec.
 class H2CompressionTest < Minitest::Test

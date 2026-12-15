@@ -1,5 +1,4 @@
-require "../test_helper"
-require "../support/h2_peer"
+require "./test_helper"
 
 # Ported from h2spec http2/6.3, 6.4, and 6.9; see LICENSE.h2spec.
 class H2ControlFramesTest < Minitest::Test
