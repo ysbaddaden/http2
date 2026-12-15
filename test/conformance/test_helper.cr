@@ -1,16 +1,8 @@
 require "socket"
 require "openssl"
 require "../test_helper"
-require "../../src/client"
-require "../../src/server"
 
 module H2Conformance
-  private class Server < HTTP::Server
-    def handle_client(io)
-      super(io)
-    end
-  end
-
   class Peer
     record Frame, type : HTTP2::Frame::Type, flags : UInt8, stream : UInt32, payload : Bytes
 
@@ -168,7 +160,7 @@ module H2Conformance
   end
 
   def with_peer(handshake = true, tls = ENV["TLS"]? == "1", &)
-    server = Server.new { |context| context.response.print "success" }
+    server = HTTP::Server.new { |context| context.response.print "success" }
     listener = TCPServer.new("127.0.0.1", 0)
     address = listener.local_address
 
@@ -185,9 +177,9 @@ module H2Conformance
       accepted.write_timeout = 2.seconds
 
       if server_tls
-        server.handle_client(OpenSSL::SSL::Socket::Server.new(accepted, server_tls, sync_close: true))
+        server.public_handle_client(OpenSSL::SSL::Socket::Server.new(accepted, server_tls, sync_close: true))
       else
-        server.handle_client(accepted)
+        server.public_handle_client(accepted)
       end
     end
 
@@ -215,25 +207,8 @@ module H2Conformance
 
   private record TLSInfo, version : String, cipher : String, hostname : String?
 
-  private def tls_server_context(alpn : String? = "h2", tls13 = false)
-    context = OpenSSL::SSL::Context::Server.new
-    context.certificate_chain = "ssl/server.crt"
-    context.private_key = "ssl/server.key"
-    context.alpn_protocol = alpn if alpn
-    context.add_options(OpenSSL::SSL::Options::NO_TLS_V1 | OpenSSL::SSL::Options::NO_TLS_V1_1 | OpenSSL::SSL::Options::NO_TLS_V1_2) if tls13
-    context
-  end
-
-  private def tls_client_context(alpn : String? = "h2", tls13 = false)
-    context = OpenSSL::SSL::Context::Client.new
-    context.verify_mode = OpenSSL::SSL::VerifyMode::NONE
-    context.alpn_protocol = alpn if alpn
-    context.add_options(OpenSSL::SSL::Options::NO_TLS_V1 | OpenSSL::SSL::Options::NO_TLS_V1_1 | OpenSSL::SSL::Options::NO_TLS_V1_2) if tls13
-    context
-  end
-
   private def with_tls_server(context = tls_server_context, &)
-    server = Server.new { |ctx| ctx.response.print "success" }
+    server = HTTP::Server.new { |ctx| ctx.response.print "success" }
     listener = TCPServer.new("127.0.0.1", 0)
     result = Channel(TLSInfo | Exception).new(1)
 
@@ -251,7 +226,7 @@ module H2Conformance
       end
 
       result.send(TLSInfo.new(socket.tls_version, socket.cipher, socket.hostname))
-      server.handle_client(socket)
+      server.public_handle_client(socket)
     end
 
     yield listener.local_address, result
@@ -268,12 +243,5 @@ module H2Conformance
   ensure
     socket.try &.close
     tcp.try &.close
-  end
-
-  private def new_client(address, tls = OpenSSL::SSL::Context::Client.insecure, protocol : HTTP::Client::Protocol = :h2c)
-    client = HTTP::Client.new(address.address, address.port, tls: tls, protocol: protocol)
-    client.read_timeout = 2.seconds
-    client.write_timeout = 2.seconds
-    client
   end
 end

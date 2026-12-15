@@ -1,4 +1,12 @@
 require "minitest/autorun"
+require "../src/client"
+require "../src/server"
+
+class HTTP::Server
+  def public_handle_client(io)
+    handle_client(io)
+  end
+end
 
 module AsyncTest
   @exception : Exception?
@@ -61,4 +69,28 @@ end
 class Minitest::Test
   include AsyncTest
   include HTTP2::TestHelpers
+
+  def tls_server_context(alpn : String? = "h2", tls13 = false)
+    context = OpenSSL::SSL::Context::Server.new
+    context.certificate_chain = "ssl/server.crt"
+    context.private_key = "ssl/server.key"
+    context.alpn_protocol = alpn if alpn
+    context.add_options(OpenSSL::SSL::Options::NO_TLS_V1 | OpenSSL::SSL::Options::NO_TLS_V1_1 | OpenSSL::SSL::Options::NO_TLS_V1_2) if tls13
+    context
+  end
+
+  def tls_client_context(alpn : String? = "h2", tls13 = false)
+    context = OpenSSL::SSL::Context::Client.new
+    context.verify_mode = OpenSSL::SSL::VerifyMode::NONE
+    context.alpn_protocol = alpn if alpn
+    context.add_options(OpenSSL::SSL::Options::NO_TLS_V1 | OpenSSL::SSL::Options::NO_TLS_V1_1 | OpenSSL::SSL::Options::NO_TLS_V1_2) if tls13
+    context
+  end
+
+  def new_client(address, tls = OpenSSL::SSL::Context::Client.insecure, protocol : HTTP::Client::Protocol = :h2c)
+    client = HTTP::Client.new(address.address, address.port, tls: tls, protocol: protocol)
+    client.read_timeout = 2.seconds
+    client.write_timeout = 2.seconds
+    client
+  end
 end
