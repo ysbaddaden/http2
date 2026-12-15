@@ -330,7 +330,10 @@ class HTTP::Client
         return
       end
     end
-  rescue ex : HTTP2::Error | IO::Error
+  rescue ex : HTTP2::Error
+    HTTP2::Log.trace { "; #{ex.class.name}: #{ex.message}" }
+    connection.close(ex)
+  rescue ex : IO::Error
     HTTP2::Log.trace { "; #{ex.class.name}: #{ex.message}" }
   ensure
     connection.close rescue nil

@@ -9,6 +9,10 @@ require "./settings"
 require "./streams"
 require "./utils"
 
+{% unless flag?(:without_openssl) %}
+  require "./core_ext/openssl_ssl_socket"
+{% end %}
+
 module HTTP2
   DEFAULT_SETTINGS = Settings.new(
     max_concurrent_streams: 100,
@@ -82,6 +86,10 @@ module HTTP2
       # even numbered for server pushed requests.
       @streams = uninitialized Streams
       @streams = Streams.new(self, @type)
+
+      {% unless flag?(:without_openssl) %}
+        install_tls_certificate_request_callback
+      {% end %}
     end
 
     # Reads the expected `HTTP2::CLIENT_PREFACE` for a server context.
@@ -123,6 +131,8 @@ module HTTP2
     # or server may handle them (e.g. custom extensions). They can be safely
     # ignored.
     def receive : Frame?
+      check_tls_certificate_request!
+
       frame = read_frame_header
 
       if frame.type == Frame::Type::CONTINUATION
@@ -172,6 +182,8 @@ module HTTP2
       end
 
       frame
+    ensure
+      check_tls_certificate_request!
     end
 
     # Reads padding information and yields the actual frame size without the
@@ -679,6 +691,13 @@ module HTTP2
       end
     rescue IO::Error
       # silence
+    ensure
+      {% unless flag?(:without_openssl) %}
+        if @type.client? && (socket = @io).is_a?(OpenSSL::SSL::Socket::Client) && !socket.closed?
+          # The socket can outlive this connection.
+          socket.set_msg_callback(nil)
+        end
+      {% end %}
     end
 
     def closed?
@@ -692,6 +711,27 @@ module HTTP2
     private def read_stream_id
       buf = io.read_bytes(UInt32, IO::ByteFormat::BigEndian)
       {buf.bit(31), (buf & 0x7fffffff_u32).to_i32}
+    end
+
+    # RFC 9113, Section 9.2.3: HTTP/2 clients MUST treat a TLS post-handshake
+    # CertificateRequest message as a connection error (Section 5.4.1) of type
+    # PROTOCOL_ERROR.
+    protected property received_tls_certificate_request : Bool = false
+
+    private def check_tls_certificate_request!
+      if @received_tls_certificate_request
+        raise Error.protocol_error("TLS post-handshake CertificateRequest")
+      end
+    end
+
+    private def install_tls_certificate_request_callback
+      return unless @type.client? && (socket = @io).is_a?(OpenSSL::SSL::Socket::Client)
+
+      socket.set_msg_callback(->(writing : Int32, version : Int32, type : Int32, buffer : Void*, length : LibC::SizeT, ssl : LibSSL::SSL, arg : Void*) {
+        if !arg.null? && writing == 0 && type == LibSSL::SSL3_RT_HANDSHAKE && length > 0 && buffer.as(UInt8*).value == LibSSL::SSL3_MT_CERTIFICATE_REQUEST
+          arg.as(HTTP2::Connection).received_tls_certificate_request = true
+        end
+      }, self.as(Void*))
     end
   end
 end
